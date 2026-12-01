@@ -36,6 +36,7 @@
           <a class="nav-link" href="#orders" data-view="orders"><span aria-hidden="true">▤</span> Orders</a>
           <a class="nav-link" href="#customers" data-view="customers"><span aria-hidden="true">♙</span> Customers</a>
           <a class="nav-link" href="#service-requests" data-view="service-requests"><span aria-hidden="true">⚒</span> Service requests</a>
+          <a class="nav-link" href="#appearance" data-view="appearance"><span aria-hidden="true">🎨</span> Website Appearance</a>
           <a class="nav-link" href="#settings" data-view="settings"><span aria-hidden="true">⚙</span> Settings</a>
         </nav>
         <div class="sidebar-bottom">
@@ -43,6 +44,19 @@
           <span>Connected to store API</span>
           <button id="logoutBtn" class="logout-button" type="button">Log out</button>
         </div>
+        <nav class="sidebar-subnav appearance-subnav" hidden>
+          <a class="subnav-link active" href="#appearance-carousel" data-view="appearance-carousel"><span aria-hidden="true">🎞</span> Homepage Carousel</a>
+          <a class="subnav-link" href="#appearance-header" data-view="appearance-header"><span aria-hidden="true">📢</span> Header & Announcement</a>
+          <a class="subnav-link" href="#appearance-theme" data-view="appearance-theme"><span aria-hidden="true">🎨</span> Theme & Colours</a>
+          <a class="subnav-link" href="#appearance-typography" data-view="appearance-typography"><span aria-hidden="true">🔤</span> Typography</a>
+          <a class="subnav-link" href="#appearance-product-display" data-view="appearance-product-display"><span aria-hidden="true">📦</span> Product Display</a>
+          <a class="subnav-link" href="#appearance-footer" data-view="appearance-footer"><span aria-hidden="true">🦶</span> Footer</a>
+          <a class="subnav-link" href="#appearance-preview" data-view="appearance-preview"><span aria-hidden="true">👁</span> Live Preview</a>
+        </nav>
+        <nav class="sidebar-subnav notifications-offers-subnav">
+          <a class="subnav-link active" href="#notifications" data-view="notifications"><span aria-hidden="true">🔔</span> Notifications</a>
+          <a class="subnav-link" href="#offers" data-view="offers"><span aria-hidden="true">🏷</span> Offers</a>
+        </nav>
       </aside>
 
       <main class="main-area">
@@ -68,23 +82,126 @@
             <article class="stat-card"><span class="stat-icon stat-icon-orange">◷</span><div><p>Pending orders</p><strong id="pendingOrders">—</strong></div></article>
             <article class="stat-card"><span class="stat-icon stat-icon-green">♙</span><div><p>Customers</p><strong id="dashboardCustomers">—</strong></div></article>
             <article class="stat-card"><span class="stat-icon">₹</span><div><p>Recorded revenue</p><strong id="dashboardRevenue">—</strong></div></article>
+            <article class="stat-card"><span class="stat-icon">🟢</span><div><p>Low stock items</p><strong id="lowStockCount">—</strong></div></article>
+            <article class="stat-card"><span class="stat-icon">📁</span><div><p>Total categories</p><strong id="totalCategories">—</strong></div></article>
+            <article class="stat-card"><span class="stat-icon status-pending">◈</span><div><p>Average order value</p><strong id="aovValue">—</strong></div></article>
+            <article class="stat-card"><span class="stat-icon status-completed">✦</span><div><p>Completed orders</p><strong id="completedOrders">—</strong></div></article>
+            <article class="stat-card"><span class="stat-icon status-cancelled">✕</span><div><p>Cancelled orders</p><strong id="cancelledOrders">—</strong></div></article>
           </div>
           <p id="summaryState" class="panel-state" role="status" aria-live="polite" hidden></p>
+          <section class="dashboard-filters">
+            <label class="period-filter">Period
+              <select id="statsPeriod">
+                <option value="today">Today</option>
+                <option value="last-7-days">Last 7 days</option>
+                <option value="last-30-days">Last 30 days</option>
+                <option value="this-month">This month</option>
+                <option value="this-quarter">This quarter</option>
+                <option value="this-year">This year</option>
+                <option value="custom">Custom range</option>
+              </select>
+              <span id="customRangeLabel" style="display:none; margin-left:8px;">From: <input type="date" id="startDate" style="margin:0 4px;padding:2px 4px;width:120px;" /> To: <input type="date" id="endDate" style="margin:0 4px;padding:2px 4px;width:120px;" /></span>
+            </label>
+          </section>
           <section class="dashboard-analytics">
             <article class="panel">
-              <div class="panel-heading"><div><h2>Sales overview</h2><p class="muted">Orders and recorded revenue.</p></div><label class="period-filter">Period<select id="statsPeriod"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label></div>
-              <div id="statsState" class="panel-state" role="status" aria-live="polite">Loading dashboard statistics…</div>
+              <div class="panel-heading"><div><h2>Sales overview</h2><p class="muted">Orders and recorded revenue.</p></div></div>
               <div id="salesChart" class="sales-chart" aria-label="Sales chart"></div>
             </article>
             <article class="panel">
               <div class="panel-heading"><div><h2>Top categories</h2><p class="muted">By units ordered.</p></div></div>
               <div class="category-chart"><div id="categoryDonut" class="category-donut" role="img" aria-label="Top categories chart"></div><div id="categoryLegend" class="category-legend"></div></div>
             </article>
+            <article class="panel dashboard-sales-by-period">
+              <div class="panel-heading"><div><h2>Sales by period</h2><p class="muted">Daily sales trend with previous period comparison.</p></div></div>
+              <div id="salesByPeriodState" class="panel-state" role="status" aria-live="polite">Loading sales by period…</div>
+              <div id="salesPeriodChart" class="period-chart" aria-label="Daily sales chart"></div>
+              <table class="period-comparison-table"><thead><tr><th>Metric</th><th>Current Period</th><th>Previous Period</th><th>Change %</th></tr></thead><tbody id="periodComparisonTable"></tbody></table>
+            </article>
             <article class="panel dashboard-top-products">
               <div class="panel-heading"><div><h2>Top products</h2><p class="muted">Most ordered catalogue items.</p></div></div>
               <div class="table-scroll"><table class="products-table"><thead><tr><th>PRODUCT</th><th>UNITS</th></tr></thead><tbody id="topProductsBody"></tbody></table></div>
             </article>
+            <article class="panel dashboard-sales-by-period">
+              <div class="panel-heading"><div><h2>Sales by period</h2><p class="muted">Daily sales trend with previous period comparison.</p></div></div>
+              <div id="salesByPeriodState" class="panel-state" role="status" aria-live="polite">Loading sales by period…</div>
+              <div id="salesPeriodChart" class="period-chart" aria-label="Daily sales chart"></div>
+              <table class="period-comparison-table"><thead><tr><th>Metric</th><th>Current Period</th><th>Previous Period</th><th>Change %</th></tr></thead><tbody></tbody></table>
+            </article>
           </section>
+          <section class="dashboard-analytics">
+            <article class="panel">
+              <div class="panel-heading"><div><h2>Product performance</h2><p class="muted">Best-selling products and category sales.</p></div></div>
+              <div id="productPerformanceState" class="panel-state" role="status" aria-live="polite">Loading product performance…</div>
+              <div class="product-performance-grid">
+                <div class="product-performance-left">
+                  <div class="table-scroll"><table class="products-table"><thead><tr><th>PRODUCT</th><th>UNITS SOLD</th></tr></thead><tbody id="periodTopProductsBody"></tbody></table></div>
+                  <div id="productPerformanceState" class="panel-state" role="status" aria-live="polite">Loading…</div>
+                </div>
+                <div class="product-performance-right">
+                  <div class="table-scroll"><table class="products-table"><thead><tr><th>CATEGORY</th><th>UNITS SOLD</th></tr></thead><tbody id="categorySalesBody"></tbody></table></div>
+                  <div id="categorySalesState" class="panel-state" role="status" aria-live="polite">Loading category sales…</div>
+                </div>
+              </div>
+            </article>
+            <article class="panel dashboard-customer-analytics">
+              <div class="panel-heading"><div><h2>Customer analytics</h2><p class="muted">New customers, top customers, and purchase trends.</p></div></div>
+              <div id="customerAnalyticsState" class="panel-state" role="status" aria-live="polite">Loading customer analytics…</div>
+              <div class="customer-analytics-grid">
+                <div class="customer-analytics-card">
+                  <h3>New customers</h3>
+                  <div id="newCustomersValue" class="metric-value">—</div>
+                  <p class="muted">Added this period</p>
+                </div>
+                <div class="customer-analytics-card">
+                  <h3>Top customers</h3>
+                  <div id="topCustomersValue" class="metric-value">—</div>
+                  <p class="muted">By total spending</p>
+                </div>
+                <div class="customer-analytics-card">
+                  <h3>Customer status</h3>
+                  <div id="customerStatusBreakdown" class="metric-value">—</div>
+                  <p class="muted">Active vs inactive</p>
+                </div>
+              </div>
+              <div class="customer-monthly-trends">
+                <h4>Monthly trends</h4>
+                <div id="monthlyTrendsChart" class="monthly-trends-chart" aria-label="Monthly customer trends"></div>
+              </div>
+            </article>
+          </section>
+          <section class="dashboard-analytics">
+            <article class="panel">
+              <div class="panel-heading"><div><h2>Order status distribution</h2><p class="muted">Orders by status and average order value.</p></div></div>
+              <div id="orderStatusState" class="panel-state" role="status" aria-live="polite">Loading order status…</div>
+              <div class="order-distribution">
+                <div class="order-status-breakdown"></div>
+                <div id="averageOrderValue" class="metric-box">
+                  <strong>Average order value</strong><br /><span id="aovValue">—</span>
+                </div>
+              </div>
+              <div id="dailyOrdersChart" class="daily-orders-chart" aria-label="Daily orders chart"></div>
+            </article>
+            <article class="panel dashboard-inventory-reports">
+              <div class="panel-heading"><div><h2>Inventory reports</h2><p class="muted">Current stock levels and low-stock alerts.</p></div></div>
+              <div id="inventoryState" class="panel-state" role="status" aria-live="polite">Loading inventory data…</div>
+              <div class="inventory-grid">
+                <div class="inventory-overview">
+                  <div class="metric-box">
+                    <strong>Current stock value</strong><br /><span id="stockValue">—</span>
+                  </div>
+                  <div class="metric-box">
+                    <strong>Low-stock items</strong><br /><span id="lowStockItemsCount">—</span>
+                  </div>
+                </div>
+                <div class="stock-movement-table">
+                  <h3>Recent stock movement (last 20)</h3>
+                  <div id="stockMovementList" class="stock-movement-list"></div>
+                </div>
+              </div>
+            </article>
+          </section>
+        </section>
           <section class="overview-grid">
             <article class="panel">
               <div class="panel-heading">
@@ -140,7 +257,7 @@
             </div>
             <div class="table-scroll catalogue-product-table-wrap">
               <table class="products-table catalogue-products-table">
-                <thead><tr><th>PRODUCT</th><th>CATEGORY</th><th>PRICE</th><th>IMAGES</th><th>ORDERS</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                <thead><tr><th>PRODUCT</th><th>CATEGORY</th><th>PRICE</th><th>IMAGES</th><th>STOCK</th><th>ORDERS</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
                 <tbody id="products"></tbody>
               </table>
             </div>
@@ -179,6 +296,402 @@
             <div id="serviceRequestsState" class="panel-state" role="status" aria-live="polite">Load service requests to review customer enquiries.</div>
             <div id="serviceRequestsList" class="service-requests-list"></div>
           </section>
+        </section>
+
+        <section id="notificationsView" class="page-view" hidden>
+          <section class="panel">
+            <div class="panel-heading"><div><h2>Notifications</h2><p class="muted">System and store notifications.</p></div></div>
+            <div class="notifications-toolbar">
+              <span id="notificationsUnreadCount" class="muted" aria-label="Unread notifications count">0 new</span>
+              <button id="refreshNotifications" class="button button-secondary" type="button">Refresh</button>
+              <button id="markAllRead" class="button button-secondary" type="button">Mark all read</button>
+            </div>
+            <div id="notificationsList" class="notifications-list" aria-label="Notification list"></div>
+          </section>
+        </section>
+
+        <section id="offersView" class="page-view" hidden>
+          <section class="panel">
+            <div class="panel-heading"><div><h2>Offers & Promotions</h2><p class="muted">Create and manage promotional offers.</p></div></div>
+            <div class="offers-toolbar">
+              <button id="createOfferBtn" class="button button-primary" type="button">Create offer</button>
+            </div>
+            <div id="offersTableWrap" class="table-scroll offers-table-wrap" hidden>
+              <table class="offers-table">
+                <thead><tr><th>CODE</th><th>NAME</th><th>DISCOUNT</th><th>TYPE</th><th>MIN ORDER</th><th>USAGES</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                <tbody id="offersBody"></tbody>
+              </table>
+            </div>
+            <div id="emptyOffers" class="empty-state" hidden><span>▦</span><h3>No active offers</h3><p>Create your first promotional offer to get started.</p></div>
+          </section>
+        </section>
+
+        <!-- Website Appearance Studio Views -->
+        <section id="appearanceView" class="page-view" hidden>
+          <div class="welcome-row">
+            <div><h2>Website Appearance Studio</h2><p class="muted">Customize your storefront's visual design and content across 7 modules.</p></div>
+          </div>
+          <div class="appearance-module-grid">
+            <article class="appearance-module-card" data-view="appearance-carousel">
+              <div class="module-icon">🎞</div>
+              <h3>Homepage Carousel</h3>
+              <p class="muted">Manage slides, content, images, and background gradients</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-header">
+              <div class="module-icon">📢</div>
+              <h3>Header & Announcement</h3>
+              <p class="muted">Top bar, logo, navigation icons, announcement messages</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-theme">
+              <div class="module-icon">🎨</div>
+              <h3>Theme & Colours</h3>
+              <p class="muted">4 palette presets + custom CSS variables with live preview</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-typography">
+              <div class="module-icon">🔤</div>
+              <h3>Typography</h3>
+              <p class="muted">Font families, size scale, weights, line heights</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-product-display">
+              <div class="module-icon">📦</div>
+              <h3>Product Display</h3>
+              <p class="muted">Card layouts, density, aspect ratios, visibility toggles</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-footer">
+              <div class="module-icon">🦶</div>
+              <h3>Footer</h3>
+              <p class="muted">Brand, columns, social links, copyright, styling</p>
+            </article>
+            <article class="appearance-module-card" data-view="appearance-preview">
+              <div class="module-icon">👁</div>
+              <h3>Live Preview</h3>
+              <p class="muted">Full-storefront preview with viewport selector</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="appearance-carouselView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Homepage Carousel</h2>
+              <p class="muted">Drag to reorder • Click to edit • Max 10 slides</p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="carouselAddSlide" class="button button-primary" type="button">＋ Add Slide</button>
+              <div class="draft-publish-toolbar">
+                <button id="carouselSaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="carouselPublish" class="button button-primary" type="button">Publish</button>
+                <button id="carouselHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div id="carouselSlidesList" class="sortable-slides-list" aria-label="Carousel slides"></div>
+          <p id="carouselEmptyState" class="empty-state" hidden><span>🎞</span><h3>No slides yet</h3><p>Add your first carousel slide to get started.</p></p>
+        </section>
+
+        <section id="appearance-headerView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Header & Announcement</h2>
+              <p class="muted">Top info bar, navigation logo, search, announcement messages</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="headerSaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="headerPublish" class="button button-primary" type="button">Publish</button>
+                <button id="headerHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div class="appearance-editor-grid">
+            <section class="editor-panel">
+              <h3>Top Info Bar</h3>
+              <div class="form-field"><label>Phone Number</label><input id="headerPhone" type="tel" placeholder="+919846500877" /></div>
+              <div class="form-field"><label>WhatsApp Number</label><input id="headerWhatsApp" type="text" placeholder="919846500877" /></div>
+              <div class="form-field"><label>Offer Text</label><input id="headerOfferText" type="text" placeholder="Trusted weighing solutions..." /></div>
+              <div class="form-field"><label>Shop Now Link Text</label><input id="headerShopNowText" type="text" placeholder="Shop Now" /></div>
+              <div class="form-field"><label>Shop Now URL</label><input id="headerShopNowUrl" type="url" placeholder="products.html" /></div>
+              <fieldset class="toggle-group">
+                <legend>Visibility</legend>
+                <label class="toggle"><input id="headerShowPhone" type="checkbox" checked /> Phone</label>
+                <label class="toggle"><input id="headerShowWhatsApp" type="checkbox" checked /> WhatsApp</label>
+                <label class="toggle"><input id="headerShowOffer" type="checkbox" checked /> Offer Text</label>
+                <label class="toggle"><input id="headerShowShopNow" type="checkbox" checked /> Shop Now</label>
+              </fieldset>
+            </section>
+            <section class="editor-panel">
+              <h3>Navigation Logo</h3>
+              <div class="image-upload-area">
+                <label class="form-field">Logo Image</label>
+                <div id="headerLogoPreview" class="image-preview" style="background-image: none;"></div>
+                <input id="headerLogoUpload" type="file" accept="image/*" hidden />
+                <button id="headerLogoUploadBtn" class="button button-secondary" type="button">Upload Logo</button>
+                <p class="help-text">Upload via Cloudinary (unsigned preset)</p>
+              </div>
+              <div class="form-field"><label>Logo Alt Text</label><input id="headerLogoAlt" type="text" placeholder="ALFA SYSTEMS" /></div>
+              <div class="form-field"><label>Search Placeholder</label><input id="headerSearchPlaceholder" type="text" placeholder="Search products..." /></div>
+              <h3>Navigation Icons</h3>
+              <fieldset class="toggle-group">
+                <legend>Show in Navbar</legend>
+                <label class="toggle"><input id="navIconHome" type="checkbox" checked /> Home</label>
+                <label class="toggle"><input id="navIconProducts" type="checkbox" checked /> Products</label>
+                <label class="toggle"><input id="navIconServices" type="checkbox" checked /> Services</label>
+                <label class="toggle"><input id="navIconOrders" type="checkbox" checked /> Orders</label>
+                <label class="toggle"><input id="navIconAccount" type="checkbox" checked /> Account</label>
+                <label class="toggle"><input id="navIconCart" type="checkbox" checked /> Cart</label>
+              </fieldset>
+            </section>
+            <section class="editor-panel">
+              <h3>Announcement Bar</h3>
+              <label class="toggle toggle-block"><input id="announcementEnabled" type="checkbox" /> Enable Announcement Bar</label>
+              <div id="announcementMessages" class="announcement-messages-list"></div>
+              <button id="addAnnouncement" class="button button-secondary" type="button">＋ Add Message</button>
+            </section>
+          </div>
+        </section>
+
+        <section id="appearance-themeView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Theme & Colours</h2>
+              <p class="muted">4 preset palettes + custom builder with WCAG AA contrast validation</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="themeSaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="themePublish" class="button button-primary" type="button">Publish</button>
+                <button id="themeHistory" class="button button-secondary" type="button">History</button>
+                <button id="themeExport" class="button button-secondary" type="button">Export JSON</button>
+                <button id="themeImport" class="button button-secondary" type="button">Import JSON</button>
+              </div>
+            </div>
+          </div>
+          <div class="theme-editor-grid">
+            <section class="editor-panel">
+              <h3>Preset Palettes</h3>
+              <div id="themePresets" class="palette-presets"></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Custom Palette Builder</h3>
+              <div id="customPaletteFields" class="color-fields-grid"></div>
+            </section>
+            <section class="editor-panel full-width">
+              <h3>Live Preview</h3>
+              <div id="themeLivePreview" class="theme-preview-swatch">
+                <div class="preview-card">
+                  <div class="preview-card-header">Card Title</div>
+                  <div class="preview-card-body">Sample content text with <strong>bold</strong> and <a href="#">link</a>.</div>
+                  <button class="preview-button button-primary">Primary Action</button>
+                  <button class="preview-button button-secondary">Secondary</button>
+                </div>
+                <div class="preview-inputs">
+                  <input class="preview-input" placeholder="Text input" />
+                  <select class="preview-select"><option>Select option</option><option>Option 1</option></select>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="appearance-typographyView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Typography</h2>
+              <p class="muted">Font families, fluid scale, weights, line heights, letter spacing</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="typographySaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="typographyPublish" class="button button-primary" type="button">Publish</button>
+                <button id="typographyHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div class="typography-editor-grid">
+            <section class="editor-panel">
+              <h3>Font Families</h3>
+              <div class="form-field"><label>Display Font (Headings)</label><select id="typographyDisplayFont"><option value="Fraunces">Fraunces (Default)</option><option value="Playfair Display">Playfair Display</option><option value="Merriweather">Merriweather</option><option value="Lora">Lora</option><option value="Cormorant Garamond">Cormorant Garamond</option><option value="custom">Custom Google Font...</option></select></div>
+              <div id="typographyDisplayFontCustom" class="form-field" hidden><label>Custom Display Font URL</label><input type="url" placeholder="https://fonts.googleapis.com/css2?family=..." /></div>
+              <div class="form-field"><label>UI Font (Body)</label><select id="typographyUIFont"><option value="Inter">Inter (Default)</option><option value="Roboto">Roboto</option><option value="Open Sans">Open Sans</option><option value="Source Sans 3">Source Sans 3</option><option value="DM Sans">DM Sans</option><option value="custom">Custom Google Font...</option></select></div>
+              <div id="typographyUIFontCustom" class="form-field" hidden><label>Custom UI Font URL</label><input type="url" placeholder="https://fonts.googleapis.com/css2?family=..." /></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Fluid Size Scale</h3>
+              <div class="form-field"><label>Base Size</label><input id="typographyBaseSize" type="text" placeholder="1rem" /></div>
+              <div class="form-field"><label>Ratio</label><input id="typographyRatio" type="number" step="0.05" min="1.1" max="2" placeholder="1.25" /></div>
+              <div class="form-field"><label>Fluid Clamping</label><div class="toggle"><input id="typographyFluid" type="checkbox" checked /> Enable fluid clamp()</div></div>
+              <div id="typographyClampFields">
+                <div class="form-field"><label>Min Size</label><input id="typographyClampMin" type="text" placeholder="0.875rem" /></div>
+                <div class="form-field"><label>Max Size</label><input id="typographyClampMax" type="text" placeholder="1.25rem" /></div>
+              </div>
+            </section>
+            <section class="editor-panel">
+              <h3>Heading Styles</h3>
+              <div class="heading-style-fields">
+                <div class="heading-row"><label>H1</label><input id="typographyH1Size" placeholder="clamp(2.2rem, 4.7vw, 3.8rem)" /><input id="typographyH1Weight" type="number" placeholder="750" min="100" max="900" /><input id="typographyH1LineHeight" type="number" step="0.01" placeholder="1.04" /><input id="typographyH1LetterSpacing" type="text" placeholder="-0.045em" /></div>
+                <div class="heading-row"><label>H2</label><input id="typographyH2Size" placeholder="clamp(1.75rem, 3.5vw, 2.5rem)" /><input id="typographyH2Weight" type="number" placeholder="700" min="100" max="900" /><input id="typographyH2LineHeight" type="number" step="0.01" placeholder="1.15" /><input id="typographyH2LetterSpacing" type="text" placeholder="-0.03em" /></div>
+                <div class="heading-row"><label>H3</label><input id="typographyH3Size" placeholder="clamp(1.25rem, 2.5vw, 1.75rem)" /><input id="typographyH3Weight" type="number" placeholder="600" min="100" max="900" /><input id="typographyH3LineHeight" type="number" step="0.01" placeholder="1.25" /><input id="typographyH3LetterSpacing" type="text" placeholder="-0.02em" /></div>
+              </div>
+            </section>
+            <section class="editor-panel">
+              <h3>Body & Button Styles</h3>
+              <div class="form-field"><label>Body Size</label><input id="typographyBodySize" type="text" placeholder="1rem" /></div>
+              <div class="form-field"><label>Body Line Height</label><input id="typographyBodyLineHeight" type="number" step="0.01" placeholder="1.65" /></div>
+              <div class="form-field"><label>Body Letter Spacing</label><input id="typographyBodyLetterSpacing" type="text" placeholder="0" /></div>
+              <div class="form-field"><label>Button Size</label><input id="typographyButtonSize" type="text" placeholder="0.88rem" /></div>
+              <div class="form-field"><label>Button Weight</label><input id="typographyButtonWeight" type="number" placeholder="750" min="100" max="900" /></div>
+              <div class="form-field"><label>Button Letter Spacing</label><input id="typographyButtonLetterSpacing" type="text" placeholder="0" /></div>
+            </section>
+            <section class="editor-panel full-width">
+              <h3>Live Preview</h3>
+              <div id="typographyLivePreview" class="typography-preview">
+                <h1>Heading 1 — Sample Text</h1>
+                <h2>Heading 2 — Sample Text</h2>
+                <h3>Heading 3 — Sample Text</h3>
+                <p>Body text at the configured size, line height, and letter spacing. This paragraph demonstrates how the typography settings will appear on the storefront.</p>
+                <button class="button button-primary">Primary Button</button>
+                <button class="button button-secondary">Secondary Button</button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="appearance-product-displayView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Product Display</h2>
+              <p class="muted">Card layouts, density, aspect ratios, visibility toggles, quick view</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="productDisplaySaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="productDisplayPublish" class="button button-primary" type="button">Publish</button>
+                <button id="productDisplayHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div class="appearance-editor-grid">
+            <section class="editor-panel">
+              <h3>Layout & Density</h3>
+              <div class="form-field"><label>Layout Mode</label><select id="productLayout"><option value="grid">Grid</option><option value="list">List</option></select></div>
+              <div class="form-field"><label>Cards per Row (Desktop)</label><input id="productCardsPerRowDesktop" type="number" min="2" max="5" value="3" /></div>
+              <div class="form-field"><label>Cards per Row (Tablet)</label><input id="productCardsPerRowTablet" type="number" min="1" max="3" value="2" /></div>
+              <div class="form-field"><label>Cards per Row (Mobile)</label><input id="productCardsPerRowMobile" type="number" min="1" max="2" value="1" /></div>
+              <div class="form-field"><label>Cards per Row (Wide)</label><input id="productCardsPerRowWide" type="number" min="3" max="6" value="4" /></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Image & Card Style</h3>
+              <div class="form-field"><label>Image Aspect Ratio</label><select id="productImageAspectRatio"><option value="1:1">1:1 (Square)</option><option value="4:3">4:3</option><option value="16:9">16:9</option><option value="auto">Auto</option></select></div>
+              <div class="form-field"><label>Card Style</label><select id="productCardStyle"><option value="paper">Paper (Elevated)</option><option value="minimal">Minimal</option><option value="bordered">Bordered</option></select></div>
+              <div class="form-field"><label>Hover Effect</label><select id="productHoverEffect"><option value="lift">Lift (Shadow)</option><option value="zoom">Zoom Image</option><option value="none">None</option></select></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Visibility Toggles</h3>
+              <fieldset class="toggle-group">
+                <legend>Show on Product Cards</legend>
+                <label class="toggle"><input id="showPrice" type="checkbox" checked /> Price</label>
+                <label class="toggle"><input id="showOldPrice" type="checkbox" checked /> Old Price</label>
+                <label class="toggle"><input id="showBadge" type="checkbox" checked /> Badge</label>
+                <label class="toggle"><input id="showWishlist" type="checkbox" checked /> Wishlist</label>
+                <label class="toggle"><input id="showBrand" type="checkbox" /> Brand</label>
+                <label class="toggle"><input id="showRating" type="checkbox" /> Rating</label>
+              </fieldset>
+            </section>
+            <section class="editor-panel">
+              <h3>Price Text Customization</h3>
+              <div class="form-field"><label>"Ask Price" Text (Cards)</label><input id="askPriceText" type="text" placeholder="Ask price" /></div>
+              <div class="form-field"><label>"Ask Price" Text (Product Page)</label><input id="askPriceProductPageText" type="text" placeholder="Price on request" /></div>
+              <div class="form-field"><label>Quick View Modal</label><div class="toggle"><input id="quickViewEnabled" type="checkbox" checked /> Enable Quick View</div></div>
+            </section>
+            <section class="editor-panel full-width">
+              <h3>Live Preview</h3>
+              <div id="productDisplayLivePreview" class="product-display-preview">
+                <div class="preview-product-grid" style="--cards-per-row: 3;">
+                  <article class="preview-product-card"><div class="preview-card-image"></div><div class="preview-card-body"><h4>Sample Product</h4><p class="preview-brand">Brand Name</p><p class="preview-price">₹1,999 <span class="preview-old-price">₹2,499</span></p><span class="preview-badge">New</span></div></article>
+                  <article class="preview-product-card"><div class="preview-card-image"></div><div class="preview-card-body"><h4>Another Product</h4><p class="preview-brand">Brand Name</p><p class="preview-price">₹3,499</p><span class="preview-badge">Sale</span></div></article>
+                  <article class="preview-product-card"><div class="preview-card-image"></div><div class="preview-card-body"><h4>Third Product</h4><p class="preview-brand">Brand Name</p><p class="preview-price">₹999 <span class="preview-old-price">₹1,299</span></p></div></article>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="appearance-footerView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Footer</h2>
+              <p class="muted">Brand logo, tagline, column links, social icons, copyright, styling</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="footerSaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="footerPublish" class="button button-primary" type="button">Publish</button>
+                <button id="footerHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div class="appearance-editor-grid">
+            <section class="editor-panel">
+              <h3>Brand & Tagline</h3>
+              <div class="image-upload-area">
+                <label class="form-field">Brand Logo</label>
+                <div id="footerLogoPreview" class="image-preview" style="background-image: none;"></div>
+                <input id="footerLogoUpload" type="file" accept="image/*" hidden />
+                <button id="footerLogoUploadBtn" class="button button-secondary" type="button">Upload Logo</button>
+              </div>
+              <div class="form-field"><label>Logo Alt Text</label><input id="footerLogoAlt" type="text" placeholder="ALFA SYSTEMS" /></div>
+              <div class="form-field"><label>Tagline</label><textarea id="footerTagline" rows="2" placeholder="Weighing solutions and professional service support..."></textarea></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Footer Columns</h3>
+              <div id="footerColumns" class="footer-columns-editor"></div>
+              <button id="addFooterColumn" class="button button-secondary" type="button">＋ Add Column</button>
+            </section>
+            <section class="editor-panel">
+              <h3>Social Icons</h3>
+              <div id="footerSocialIcons" class="social-icons-editor"></div>
+              <button id="addSocialIcon" class="button button-secondary" type="button">＋ Add Social Icon</button>
+            </section>
+            <section class="editor-panel">
+              <h3>Bottom Bar</h3>
+              <div class="form-field"><label>Copyright Text</label><input id="footerCopyright" type="text" placeholder="© ALFA SYSTEMS" /></div>
+              <div class="form-field"><label>Delivery Disclaimer</label><textarea id="footerDisclaimer" rows="2" placeholder="Product delivery details are confirmed based on product and location."></textarea></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Footer Styles</h3>
+              <div class="color-fields-grid">
+                <div class="color-input-group"><label>Background Color</label><input id="footerBgColor" type="color" value="#040a1c" /><span class="color-value">#040a1c</span></div>
+                <div class="color-input-group"><label>Text Color</label><input id="footerTextColor" type="color" value="#f3f6ff" /><span class="color-value">#f3f6ff</span></div>
+                <div class="color-input-group"><label>Link Color</label><input id="footerLinkColor" type="color" value="#e8e0df" /><span class="color-value">#e8e0df</span></div>
+                <div class="color-input-group"><label>Link Hover Color</label><input id="footerLinkHoverColor" type="color" value="#ffffff" /><span class="color-value">#ffffff</span></div>
+                <div class="color-input-group"><label>Border Color</label><input id="footerBorderColor" type="color" value="#ffffff" /><span class="color-value">#ffffff</span></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="appearance-previewView" class="page-view sub-view" hidden>
+          <div class="preview-toolbar">
+            <div class="preview-toolbar-left">
+              <h2>Live Preview</h2>
+              <span class="preview-status" id="previewStatus">Draft</span>
+            </div>
+            <div class="preview-toolbar-center">
+              <select id="previewViewport" class="viewport-selector">
+                <option value="desktop">Desktop (1440px)</option>
+                <option value="tablet">Tablet (768px)</option>
+                <option value="mobile">Mobile (375px)</option>
+              </select>
+            </div>
+            <div class="preview-toolbar-right">
+              <button id="previewToggleDraft" class="button button-secondary" type="button">View Draft</button>
+              <button id="previewReload" class="button button-secondary" type="button">↻ Reload</button>
+              <button id="previewExit" class="button button-primary" type="button">Exit Preview</button>
+            </div>
+          </div>
+          <div class="preview-frame-wrapper">
+            <iframe id="previewFrame" class="preview-frame" src="alfa.html" title="Storefront Live Preview"></iframe>
+          </div>
         </section>
 
         <section id="settingsView" class="page-view" hidden>
@@ -255,6 +768,7 @@
                   <label class="form-field">Capacity <input id="productCapacity" name="capacity" maxlength="40" placeholder="e.g. 30 kg" /></label>
                   <label class="form-field">Accuracy <input id="productAccuracy" name="accuracy" maxlength="80" placeholder="e.g. 1 g" /></label>
                   <label class="form-field span-2">Best for <input id="productUsedFor" name="usedFor" maxlength="200" placeholder="Shops, bakeries, counters" /></label>
+                  <label class="form-field">Stock <input id="productStock" name="stock" type="number" min="0" max="99999999" step="1" inputmode="numeric" placeholder="e.g. 50" /></label>
                 </div>
               </section>
               <section class="form-section">

@@ -312,8 +312,9 @@ function renderProducts() {
     priceTd.dataset.label = "Price";
     const imagesTd = el("td", String(urls.length));
     imagesTd.dataset.label = "Images";
-    const orderCount = Number(p.orderCount || (p.isOrdered ? 1 : 0));
+    const orderCount = Number(p.ordersCount || (p.isOrdered ? 1 : 0));
     const activeOrderCount = Number(p.activeOrderCount || 0);
+    const stock = Number(p.stock || 0);
     const ordersTd = el("td", String(orderCount));
     ordersTd.dataset.label = "Orders";
     const statusTd = el("td");
@@ -345,7 +346,7 @@ function renderProducts() {
     if (activeOrderCount > 0) {
       actionsTd.appendChild(el("small", activeOrderCount + " active orders - finish or cancel them first (or use Hide)", "delete-help"));
     }
-    row.append(productTd, categoryTd, priceTd, imagesTd, ordersTd, statusTd, actionsTd);
+    row.append(productTd, categoryTd, priceTd, imagesTd, stockTd, ordersTd, statusTd, actionsTd);
     body.appendChild(row);
   });
   $("emptyProducts").hidden = filtered.length > 0;
@@ -511,6 +512,17 @@ function renderCategoryChart(categories) {
   }).join(", "));
 }
 
+function periodFilterChanged() {
+  const period = $("statsPeriod").value;
+  const customRangeLabel = $("customRangeLabel");
+  if (period === "custom") {
+    $("customRangeLabel").style.display = "inline";
+  } else {
+    $("customRangeLabel").style.display = "none";
+  }
+  loadDashboardStats();
+}
+
 function renderTopProducts(products) {
   const body = $("topProductsBody");
   body.replaceChildren();
@@ -537,12 +549,30 @@ async function loadDashboardStats() {
   state.textContent = "Loading dashboard statistics…";
   try {
     const period = $("statsPeriod").value;
-    const response = await adminFetch("/api/admin/stats?period=" + encodeURIComponent(period));
+    let rangeParam = "";
+    let startDateInput = "";
+    let endDateInput = "";
+    const customRangeLabel = $("customRangeLabel");
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) {
+        throw new Error("Please select a custom date range.");
+      }
+      rangeParam = "&start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+      startDateInput = startDate;
+      endDateInput = endDate;
+      customRangeLabel.style.display = "inline";
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+      customRangeLabel.style.display = "none";
+    }
+    const response = await adminFetch("/api/admin/stats" + rangeParam);
     if (!response.ok) throw new Error(await apiErrorMessage(response, "load dashboard statistics"));
     const stats = await response.json();
     if (requestId !== dashboardStatsRequest) return;
     const kpis = stats && stats.kpis;
-    if (!kpis || !["products", "orders", "pendingOrders", "customers", "revenue"].every(function (key) {
+    if (!kpis || !["products", "orders", "pendingOrders", "customers", "revenue", "aov", "completedOrders", "cancelledOrders"].every(function (key) {
       return Number.isFinite(Number(kpis[key]));
     }) || !Array.isArray(stats.sales) || !Array.isArray(stats.topCategories) || !Array.isArray(stats.topProducts)) {
       throw new Error("The dashboard statistics API returned an invalid response.");
@@ -552,6 +582,9 @@ async function loadDashboardStats() {
     $("pendingOrders").textContent = Number(kpis.pendingOrders).toLocaleString("en-IN");
     $("dashboardCustomers").textContent = Number(kpis.customers).toLocaleString("en-IN");
     $("dashboardRevenue").textContent = displayPrice(Number(kpis.revenue));
+    $("aovValue").textContent = displayPrice(Number(kpis.aov || 0));
+    $("completedOrders").textContent = Number(kpis.completedOrders).toLocaleString("en-IN");
+    $("cancelledOrders").textContent = Number(kpis.cancelledOrders).toLocaleString("en-IN");
     renderSalesChart(stats.sales.map(function (item) {
       return { label: String(item.label), orders: Number(item.orders) || 0, revenue: Number(item.revenue) || 0 };
     }));
@@ -575,6 +608,409 @@ async function loadDashboardStats() {
     retry.addEventListener("click", loadDashboardStats);
     state.appendChild(retry);
   }
+}
+
+async function loadSalesByPeriod() {
+  const requestId = ++dashboardStatsRequest;
+  const state = $("salesByPeriodState");
+  state.hidden = false;
+  state.className = "panel-state";
+  state.textContent = "Loading sales by period…";
+  try {
+    const period = $("statsPeriod").value;
+    let rangeParam = "";
+    let startDateInput = "";
+    let endDateInput = "";
+    const customRangeLabel = $("customRangeLabel");
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) {
+        throw new Error("Please select a custom date range.");
+      }
+      rangeParam = "?start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+      startDateInput = startDate;
+      endDateInput = endDate;
+      customRangeLabel.style.display = "inline";
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+      customRangeLabel.style.display = "none";
+    }
+    const response = await adminFetch("/api/admin/analytics/sales" + rangeParam);
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "load sales by period"));
+    const data = await response.json();
+    if (requestId !== dashboardStatsRequest) return;
+    if (!data || !Array.isArray(dailySales)) throw new Error("Invalid sales by period response");
+    renderPeriodChart(dailySales);
+    renderPeriodComparison(data);
+    if (state) state.hidden = true;
+  } catch (error) {
+    if (requestId !== dashboardStatsRequest) return;
+    state.className = "panel-state error";
+    state.textContent = (error.message || "Could not load sales by period.") + " ";
+    const retry = el("button", "Retry", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", loadSalesByPeriod);
+    state.appendChild(retry);
+  }
+}
+
+function renderPeriodChart(dailySales) {
+  const chart = $("salesPeriodChart");
+  chart.replaceChildren();
+  if (!dailySales || !dailySales.length) {
+    chart.appendChild(el("p", "No sales data available.", "muted"));
+    return;
+  }
+  const maxRevenue = Math.max.apply(null, dailySales.map(function (item) { return item.revenue; }).concat([0]));
+  dailySales.forEach(function (item) {
+    const group = el("div", null, "sales-bar-group");
+    const amount = el("span", displayPrice(item.revenue), "sales-bar-value");
+    const track = el("div", null, "sales-bar-track");
+    const bar = el("span", null, "sales-bar-fill");
+    const height = maxRevenue > 0 ? Math.max(item.revenue > 0 ? 5 : 0, (item.revenue / maxRevenue) * 100) : 0;
+    bar.style.height = height + "%";
+    track.title = item.label + ": " + displayPrice(item.revenue) + " · " + item.orders + " orders";
+    track.appendChild(bar);
+    group.append(amount, track, el("span", item.label, "sales-bar-label"));
+    chart.appendChild(group);
+  });
+}
+
+function renderPeriodComparison(data) {
+  const table = $("periodComparisonTable").querySelector("tbody");
+  if (!table) return;
+  table.replaceChildren();
+  if (!data || !data.current || !data.previous) {
+    const row = el("tr");
+    const cell = el("td", "No comparison data available.", "muted");
+    cell.colSpan = 4;
+    row.appendChild(cell);
+    table.appendChild(row);
+    return;
+  }
+  const changePercent = ((Number(data.current.totalRevenue) || 0) - (Number(data.previous.totalRevenue) || 0)) / ((Number(data.previous.totalRevenue) || 1)) * 100;
+  const rows = [
+    { metric: "Total Revenue", current: data.current.totalRevenue, previous: data.previous.totalRevenue, percent: changePercent.toFixed(1) },
+    { metric: "Total Orders", current: Number(data.current.totalOrders) || 0, previous: Number(data.previous.totalOrders) || 0, percent: ((Number(data.current.totalOrders) || 0) - (Number(data.previous.totalOrders) || 0)) / ((Number(data.previous.totalOrders) || 1)) * 100 || 0 },
+  ];
+  rows.forEach(function (row) {
+    const tr = el("tr");
+    const tdMetric = el("td", row.metric);
+    const tdCurrent = el("td", displayPrice(row.current));
+    const tdPrevious = el("td", row.previous ? displayPrice(row.previous) : "—");
+    const tdPercent = el("td", row.percent >= 0 ? "+" + row.percent + "%" : row.percent + "%");
+    tr.append(tdMetric, tdCurrent, tdPrevious, tdPercent);
+    table.appendChild(tr);
+  });
+}
+
+async function loadProductPerformance() {
+  const requestId = ++dashboardStatsRequest;
+  const state = $("productPerformanceState");
+  state.hidden = false;
+  state.className = "panel-state";
+  state.textContent = "Loading product performance…";
+  try {
+    const period = $("statsPeriod").value;
+    let rangeParam = "";
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) throw new Error("Please select a custom date range.");
+      rangeParam = "?start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+    }
+    const response = await adminFetch("/api/admin/analytics/products" + rangeParam);
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "load product performance"));
+    const data = await response.json();
+    if (requestId !== dashboardStatsRequest) return;
+    if (!data || !data.bestSelling || !Array.isArray(data.bestSelling)) throw new Error("Invalid product performance response");
+    renderPeriodTopProducts(data.bestSelling);
+    renderCategorySales(data.categorySales);
+    if (state) state.hidden = true;
+  } catch (error) {
+    if (requestId !== dashboardStatsRequest) return;
+    state.className = "panel-state error";
+    state.textContent = (error.message || "Could not load product performance.") + " ";
+    const retry = el("button", "Retry", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", loadProductPerformance);
+    state.appendChild(retry);
+  }
+}
+
+function renderPeriodTopProducts(products) {
+  const body = $("periodTopProductsBody");
+  body.replaceChildren();
+  if (!products || !products.length) {
+    const row = el("tr");
+    const cell = el("td", "No product sales yet.", "muted");
+    cell.colSpan = 2;
+    row.appendChild(cell);
+    body.appendChild(row);
+    return;
+  }
+  products.forEach(function (product) {
+    const row = el("tr");
+    row.append(el("td", product.name || "Unnamed product"), el("td", (Number(product.unitsSold) || 0).toLocaleString("en-IN")));
+    body.appendChild(row);
+  });
+}
+
+function renderCategorySales(categories) {
+  const body = $("categorySalesBody");
+  body.replaceChildren();
+  if (!categories || !categories.length) {
+    const row = el("tr");
+    const cell = el("td", "No category sales yet.", "muted");
+    cell.colSpan = 2;
+    row.appendChild(cell);
+    body.appendChild(row);
+    return;
+  }
+  categories.forEach(function (category) {
+    const row = el("tr");
+    row.append(el("td", category.name), el("td", (Number(category.unitsSold) || 0).toLocaleString("en-IN")));
+    body.appendChild(row);
+  });
+}
+
+async function loadCustomerAnalytics() {
+  const requestId = ++dashboardStatsRequest;
+  const state = $("customerAnalyticsState");
+  state.hidden = false;
+  state.className = "panel-state";
+  state.textContent = "Loading customer analytics…";
+  try {
+    const period = $("statsPeriod").value;
+    let rangeParam = "";
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) throw new Error("Please select a custom date range.");
+      rangeParam = "?start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+    }
+    const response = await adminFetch("/api/admin/analytics/customers" + rangeParam);
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "load customer analytics"));
+    const data = await response.json();
+    if (requestId !== dashboardStatsRequest) return;
+    if (!data) throw new Error("Invalid customer analytics response");
+    renderNewCustomers(data.newCustomers);
+    renderTopCustomers(data.topCustomers);
+    renderCustomerStatus(data.customerStatus);
+    renderMonthlyTrends(data.monthlyTrends);
+    if (state) state.hidden = true;
+  } catch (error) {
+    if (requestId !== dashboardStatsRequest) return;
+    state.className = "panel-state error";
+    state.textContent = (error.message || "Could not load customer analytics.") + " ";
+    const retry = el("button", "Retry", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", loadCustomerAnalytics);
+    state.appendChild(retry);
+  }
+}
+
+function renderNewCustomers(count) {
+  const value = $("newCustomersValue");
+  if (value) value.textContent = Number(count) || "—";
+}
+
+function renderTopCustomers(count) {
+  const value = $("topCustomersValue");
+  if (value) value.textContent = Number(count) || "—";
+}
+
+function renderCustomerStatus(status) {
+  const value = $("customerStatusBreakdown");
+  if (value) {
+    const active = Number(status && status.active !== undefined ? status.active : 0);
+    const inactive = Number(status && status.inactive !== undefined ? status.inactive : 0);
+    value.textContent = active + " active / " + inactive + " inactive";
+  }
+}
+
+function renderMonthlyTrends(trends) {
+  const chart = $("monthlyTrendsChart");
+  chart.replaceChildren();
+  if (!trends || !trends.length) {
+    chart.appendChild(el("p", "No monthly trend data available.", "muted"));
+    return;
+  }
+  const colors = ["#176345", "#5a9a70", "#9bbc8c", "#d0a45f", "#85a7a0"];
+  trends.forEach(function (trend, index) {
+    const bar = el("div", null, "monthly-bar");
+    bar.style.width = "50px";
+    bar.style.height = (Number(trend.count) || 0) * 2 + "px";
+    bar.style.backgroundColor = colors[index % colors.length];
+    const label = el("span", trend.label || "Month " + index, "monthly-bar-label");
+    chart.appendChild(bar, label);
+  });
+}
+
+async function loadOrderStatusDistribution() {
+  const requestId = ++dashboardStatsRequest;
+  const state = $("orderStatusState");
+  state.hidden = false;
+  state.className = "panel-state";
+  state.textContent = "Loading order status…";
+  try {
+    const period = $("statsPeriod").value;
+    let rangeParam = "";
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) throw new Error("Please select a custom date range.");
+      rangeParam = "?start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+    }
+    const response = await adminFetch("/api/admin/analytics/orders" + rangeParam);
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "load order status distribution"));
+    const data = await response.json();
+    if (requestId !== dashboardStatsRequest) return;
+    if (!data) throw new Error("Invalid order status distribution response");
+    renderOrderStatusBreakdown(orderStatusBreakdown, data);
+    renderAverageOrderValue(data.averageOrderValue);
+    renderDailyOrdersChart(data.dailyOrders);
+    if (state) state.hidden = true;
+  } catch (error) {
+    if (requestId !== dashboardStatsRequest) return;
+    state.className = "panel-state error";
+    state.textContent = (error.message || "Could not load order status distribution.") + " ";
+    const retry = el("button", "Retry", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", loadOrderStatusDistribution);
+    state.appendChild(retry);
+  }
+}
+
+function renderOrderStatusBreakdown(breakdown) {
+  const container = $(".order-status-breakdown");
+  if (!container) return;
+  container.replaceChildren();
+  if (!breakdown || !breakdown.distribution) {
+    container.appendChild(el("p", "No order status data available.", "muted"));
+    return;
+  }
+  const colors = ["#176345", "#5a9a70", "#d0a45f", "#85a7a0", "#9bbc8c", "#d98b20", "#d46a6a", "#6c757d"];
+  let total = 0;
+  breakdown.distribution.forEach(function (item) {
+    total += Number(item.count) || 0;
+  });
+  breakdown.distribution.forEach(function (item) {
+    const percentage = total > 0 ? (Number(item.count) / total * 100).toFixed(1) : 0;
+    const pill = el("span", item.status + " (" + item.count + ")", "status-pill " + orderStatusClass(item.status));
+    pill.style.fontSize = "12px";
+    pill.style.margin = "2px 4px";
+    pill.style.display = "inline-block";
+    const bar = el("span", null, "status-bar");
+    bar.style.width = percentage + "%";
+    bar.title = item.status + ": " + item.count + " orders (" + percentage + "%)";
+    container.appendChild(pill, bar);
+  });
+  // Show total
+  const totalEl = el("div", "Total: " + total + " orders", "muted");
+  container.appendChild(totalEl);
+}
+
+function renderAverageOrderValue(aov) {
+  const value = $("aovValue");
+  if (value) value.textContent = displayPrice(Number(aov || 0));
+}
+
+function renderDailyOrdersChart(dailyOrders) {
+  const chart = $("dailyOrdersChart");
+  chart.replaceChildren();
+  if (!dailyOrders || !dailyOrders.length) {
+    chart.appendChild(el("p", "No daily orders data available.", "muted"));
+    return;
+  }
+  const maxOrders = Math.max.apply(null, dailyOrders.map(function (item) { return item.orders; }).concat([0]));
+  dailyOrders.forEach(function (item, index) {
+    const group = el("div", null, "daily-order-group");
+    const label = el("span", item.label, "daily-order-label");
+    const bar = el("span", null, "daily-order-bar");
+    const height = maxOrders > 0 ? (Number(item.orders) / maxOrders) * 100 : 0;
+    bar.style.height = height + "%";
+    group.append(label, bar);
+    chart.appendChild(group);
+  });
+}
+
+async function loadInventoryReports() {
+  const requestId = ++dashboardStatsRequest;
+  const state = $("inventoryState");
+  state.hidden = false;
+  state.className = "panel-state";
+  state.textContent = "Loading inventory data…";
+  try {
+    const period = $("statsPeriod").value;
+    let rangeParam = "";
+    if (period === "custom") {
+      const startDate = $("startDate").value;
+      const endDate = $("endDate").value;
+      if (!startDate || !endDate) throw new Error("Please select a custom date range.");
+      rangeParam = "?start_date=" + encodeURIComponent(startDate) + "&end_date=" + encodeURIComponent(endDate);
+    } else {
+      rangeParam = "?period=" + encodeURIComponent(period);
+    }
+    const response = await adminFetch("/api/admin/analytics/inventory" + rangeParam);
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "load inventory reports"));
+    const data = await response.json();
+    if (requestId !== dashboardStatsRequest) return;
+    if (!data) throw new Error("Invalid inventory reports response");
+    renderCurrentStock(data.currentStock);
+    renderLowStockItems(data.lowStockItems);
+    renderStockValue(data.stockValue);
+    renderRecentStockMovement(data.recentMovement);
+    if (state) state.hidden = true;
+  } catch (error) {
+    if (requestId !== dashboardStatsRequest) return;
+    state.className = "panel-state error";
+    state.textContent = (error.message || "Could not load inventory reports.") + " ";
+    const retry = el("button", "Retry", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", loadInventoryReports);
+    state.appendChild(retry);
+  }
+}
+
+function renderCurrentStock(currentStock) {
+  const value = $("stockValue");
+  if (value) value.textContent = (Number(currentStock) || 0).toLocaleString("en-IN");
+}
+
+function renderLowStockItems(count) {
+  const value = $("lowStockItemsCount");
+  if (value) value.textContent = Number(count) || "—";
+}
+
+function renderStockValue(value) {
+  const valueEl = $("stockValue");
+  if (valueEl) valueEl.textContent = displayPrice(Number(value) || 0);
+}
+
+function renderRecentStockMovement(movements) {
+  const list = $("stockMovementList");
+  if (!list) return;
+  if (!movements || !movements.length) {
+    list.innerHTML = "<p class='muted'>No stock movement recorded.</p>";
+    return;
+  }
+  list.replaceChildren();
+  movements.slice(0, 20).forEach(function (movement) {
+    const item = el("div", null, "stock-movement-item");
+    const reason = el("span", movement.reason || "—", "stock-movement-reason");
+    const quantity = el("span", (Number(movement.quantity) || 0) > 0 ? "+" + (Number(movement.quantity) || 0) : "-" + Math.abs(Number(movement.quantity) || 0), "stock-movement-quantity");
+    const date = el("span", formatOrderDate(movement.createdAt), "stock-movement-date");
+    item.appendChild(reason, quantity, date);
+    list.appendChild(item);
+  });
 }
 
 function formatOrderDate(value) {
@@ -1055,6 +1491,7 @@ function collectProduct() {
     specs: specs,
     images: orderedImages,
     image: orderedImages[0] || "",
+    stock: $("productStock").value === "" ? 0 : Number($("productStock").value),
   };
   if (product.price === null) delete product.price;
   if (product.oldPrice === null) delete product.oldPrice;
@@ -1105,7 +1542,8 @@ async function deleteProduct(product, button) {
   try {
     const res = await adminFetch("/api/admin/products/" + encodeURIComponent(product.id), { method: "DELETE" });
     if (!res.ok) throw new Error(await apiErrorMessage(res, "delete this product"));
-    await res.json();
+    const deleted = await res.json();
+    if (deleted) setGlobalMessage("Product deleted.");
     if (await loadProducts()) setGlobalMessage("Product deleted.");
   } catch (err) {
     setGlobalMessage(err.message || "Could not delete product.", true);
@@ -1348,13 +1786,19 @@ function renderServiceRequests() {
     const card = el("article", null, "service-request-card");
     const top = el("div", null, "service-request-head");
     const identity = el("div");
+    const priorityClass = request.status && request.status !== "New" ? "status-pill-" + String(request.status).toLowerCase() : "";
     identity.append(el("strong", request.serviceType || "Service request"), el("small", "Request #" + request.id + " · " + formatOrderDate(request.createdAt)));
-    const status = el("span", request.status || "New", "status-pill " + orderStatusClass(request.status || "New"));
+    const status = el("span", request.status || "New", "status-pill " + (priorityClass || orderStatusClass(request.status || "New")));
     top.append(identity, status);
     card.appendChild(top);
     const contact = el("div", null, "service-request-contact");
     contact.append(el("strong", request.customerName || "—"), el("span", request.phone || "—"));
     if (request.email) contact.appendChild(el("span", request.email));
+    // Display assignment (user_id) if available
+    if (request.user_id) {
+      const assignment = el("span", "Assigned to user " + request.user_id, "muted-text");
+      contact.appendChild(assignment);
+    }
     card.appendChild(contact);
     card.appendChild(el("p", request.message || "", "service-request-message"));
     const controls = el("div", null, "service-request-controls");
@@ -1390,6 +1834,32 @@ function renderServiceRequests() {
     });
     controls.append(select, save);
     card.appendChild(controls);
+    // Enhanced detailed view on card click
+    card.addEventListener("click", function (event) {
+      // Don't trigger on button clicks (status save, etc.)
+      if (event.target.tagName === "BUTTON" || event.target.parentElement.tagName === "BUTTON") return;
+      // Show detailed view - scroll to and highlight the card
+      const detailsDiv = el("div", null, "service-request-details");
+      detailsDiv.innerHTML = `
+        <strong>Service Type:</strong> ${request.serviceType || "—"}
+        <br><strong>Request ID:</strong> #${request.id}
+        <br><strong>Created:</strong> ${formatOrderDate(request.createdAt)}
+        <br><strong>Customer:</strong> ${request.customerName || "—"}
+        <br><strong>Phone:</strong> ${request.phone || "—"}
+        <br><strong>Email:</strong> ${request.email || "—"}
+        <br><strong>Message:</strong> ${request.message || "—"}
+        <br><strong>Status:</strong> ${request.status || "New"}
+        ${request.user_id ? `<br><strong>Assigned to user:</strong> ${request.user_id}` : ""}
+      `;
+      // Add to card header temporarily or show in a modal pattern
+      const existing = card.querySelector(".service-request-details");
+      if (existing) existing.remove();
+      const detailsEl = el("div", detailsDiv.textContent, "service-request-details");
+      detailsEl.style.marginTop = "10px";
+      detailsEl.style.paddingTop = "10px";
+      detailsEl.style.borderTop = "1px solid var(--muted)";
+      card.insertBefore(detailsEl, controls);
+    });
     list.appendChild(card);
   });
 }
@@ -1401,18 +1871,44 @@ function switchView(view) {
   const serviceRequests = view === "service-requests";
   const customers = view === "customers";
   const settings = view === "settings";
+  const appearance = view === "appearance";
+  const appearanceSubView = view.startsWith("appearance-");
+
   $("dashboardView").hidden = !dashboard;
   $("catalogueView").hidden = !catalogue;
   $("ordersView").hidden = !orders;
   $("customersView").hidden = !customers;
   $("serviceRequestsView").hidden = !serviceRequests;
   $("settingsView").hidden = !settings;
-  $("pageTitle").textContent = dashboard ? "Overview" : orders ? "Orders" : customers ? "Customers" : serviceRequests ? "Service requests" : settings ? "Settings" : "Products";
+  $("appearanceView").hidden = !appearance && !appearanceSubView;
+
+  $("pageTitle").textContent = dashboard ? "Overview" : orders ? "Orders" : customers ? "Customers" : serviceRequests ? "Service requests" : settings ? "Settings" : appearance ? "Website Appearance" : "Products";
+
   $("addProductTop").hidden = !catalogue;
   document.querySelectorAll(".nav-link").forEach(function (link) {
     link.classList.toggle("active", link.dataset.view === view);
   });
-  if (dashboard) loadDashboardStats();
+
+  // Handle appearance subnav visibility
+  const appearanceNav = document.querySelector(".appearance-subnav");
+  const notificationsOffersNav = document.querySelector(".notifications-offers-subnav");
+  if (appearance || appearanceSubView) {
+    if (appearanceNav) appearanceNav.hidden = false;
+    if (notificationsOffersNav) notificationsOffersNav.hidden = true;
+  } else {
+    if (appearanceNav) appearanceNav.hidden = true;
+    if (notificationsOffersNav) notificationsOffersNav.hidden = false;
+  }
+
+  // Update subnav links active state
+  document.querySelectorAll(".subnav-link").forEach(function (link) {
+    link.classList.toggle("active", link.dataset.view === view);
+  });
+
+  if (dashboard) {
+    loadDashboardStats();
+    $("statsPeriod").addEventListener("change", periodFilterChanged);
+  }
   if (dashboard && ordersOffset !== 0) loadOrders(0);
   if (customers) loadCustomers();
   if (serviceRequests) loadServiceRequests();
@@ -1420,6 +1916,15 @@ function switchView(view) {
     $("settingsCloudName").value = localStorage.getItem(CLOUD_NAME_KEY) || CLOUD_NAME_DEFAULT;
     $("settingsUploadPreset").value = localStorage.getItem(UPLOAD_PRESET_KEY) || UPLOAD_PRESET_DEFAULT;
   }
+
+  // Load data for appearance views
+  if (appearance) {
+    loadAppearanceLanding();
+  } else if (appearanceSubView) {
+    const subView = view.replace("appearance-", "");
+    loadAppearanceSubView("appearance-" + subView);
+  }
+
   closeSidebar();
 }
 
@@ -1538,9 +2043,11 @@ $("addImageUrl").addEventListener("click", addImageUrl);
 $("productPrice").addEventListener("input", function () {
   const value = $("productPrice").value;
   const amount = Number(value);
-  $("productPrice").setCustomValidity(value && (!Number.isFinite(amount) || amount < 0 || amount > 99999999)
-    ? "Enter a price between 0 and 99,999,999, or leave this field blank."
-    : "");
+  $("productPrice").setCustomValidity(
+    value && (!Number.isFinite(amount) || amount < 0 || amount > 99999999)
+      ? "Enter a price between 0 and 99,999,999, or leave this field blank."
+      : ""
+  );
 });
 document.querySelectorAll(".nav-link").forEach(function (link) {
   link.addEventListener("click", function (event) {
@@ -1558,6 +2065,726 @@ document.addEventListener("keydown", function (event) {
   if (event.key === "Escape" && !$("orderModal").hidden) closeOrderDetails();
   if (event.key === "Escape") closeSidebar();
 });
+
+// Website Appearance Studio Module
+
+let appearanceSettings = {
+  carousel: { slides: [], settings: {} },
+  header: {},
+  theme: {},
+  typography: {},
+  productDisplay: {},
+  footer: {},
+  preview: { mode: "draft", viewport: "desktop" }
+};
+
+let activeAppearanceView = "appearance-carousel";
+
+function showAppearanceSubnav() {
+  const appearanceNav = document.querySelector(".appearance-subnav");
+  const notificationsOffersNav = document.querySelector(".notifications-offers-subnav");
+  if (appearanceNav) appearanceNav.hidden = false;
+  if (notificationsOffersNav) notificationsOffersNav.hidden = true;
+}
+
+function hideAppearanceSubnav() {
+  const appearanceNav = document.querySelector(".appearance-subnav");
+  const notificationsOffersNav = document.querySelector(".notifications-offers-subnav");
+  if (appearanceNav) appearanceNav.hidden = true;
+  if (notificationsOffersNav) notificationsOffersNav.hidden = false;
+}
+
+async function loadAppearanceLanding() {
+  // This view shows the module grid cards - no data loading needed
+}
+
+async function loadAppearanceSubView(view) {
+  const isPreview = view === "appearance-preview";
+  if (isPreview) {
+    renderLivePreview();
+    return;
+  }
+
+  const section = view.replace("appearance-", "");
+  try {
+    const res = await adminFetch("/api/admin/appearance/" + section);
+    if (res.ok) {
+      const data = await res.json();
+
+      // Carousel has different response structure: { slides, settings }
+      if (section === "carousel") {
+        appearanceSettings.carousel.slides = data.slides || [];
+        appearanceSettings.carousel.settings = data.settings || {};
+        renderCarouselManager();
+      } else {
+        if (data.draft) appearanceSettings[section] = { ...appearanceSettings[section], ...data.draft };
+        renderAppearanceSubView(view, data.published || {}, data.draft || {});
+      }
+    } else {
+      renderEmptyAppearanceSubView(view);
+    }
+  } catch (err) {
+    renderEmptyAppearanceSubView(view);
+  }
+}
+
+function renderEmptyAppearanceSubView(view) {
+  const container = $(view + "View");
+  if (container) {
+    const emptyState = container.querySelector(".empty-state");
+    if (emptyState) emptyState.hidden = false;
+  }
+}
+
+// Save draft for a section
+async function saveAppearanceDraft(section, settings) {
+  try {
+    const res = await adminFetch("/api/admin/appearance/" + section + "/draft", {
+      method: "PATCH",
+      body: JSON.stringify({ settings })
+    });
+    if (res.ok) {
+      setGlobalMessage("Draft saved");
+      appearanceSettings[section] = { ...appearanceSettings[section], ...settings };
+      return true;
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setGlobalMessage(err.error || "Failed to save draft", true);
+      return false;
+    }
+  } catch (err) {
+    setGlobalMessage("Network error while saving draft", true);
+    return false;
+  }
+}
+
+// Publish settings for a section
+async function publishAppearance(section) {
+  try {
+    const settings = appearanceSettings[section] || {};
+    const res = await adminFetch("/api/admin/appearance/" + section + "/publish", {
+      method: "POST",
+      body: JSON.stringify({ settings })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setGlobalMessage("Published");
+      if (data.history) {
+        // Update history display if needed
+      }
+      return data;
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setGlobalMessage(err.error || "Failed to publish", true);
+      return null;
+    }
+  } catch (err) {
+    setGlobalMessage("Network error while publishing", true);
+    return null;
+  }
+}
+
+// Get version history for a section
+async function loadAppearanceHistory(section) {
+  try {
+    const res = await adminFetch("/api/admin/appearance/" + section + "/history");
+    if (res.ok) {
+      const data = await res.json();
+      const history = data.history || [];
+      return {
+        section: data.section,
+        history: history,
+        latestVersion: history.length > 0 ? Math.max(...history.map(h => h.version)) : 1
+      };
+    }
+  } catch (err) {
+    console.error("Failed to load history:", err);
+  }
+  return { section, history: [], latestVersion: 1 };
+}
+
+// Restore a specific version for a section
+async function restoreAppearanceVersion(section, version) {
+  try {
+    const res = await adminFetch("/api/admin/appearance/" + section + "/rollback", {
+      method: "POST",
+      body: JSON.stringify({ version })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setGlobalMessage("Version " + data.rolledBackTo + " restored, new draft saved");
+      // Reload the section to show new draft
+      await loadAppearanceSubView("appearance-" + section);
+      return true;
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setGlobalMessage(err.error || "Failed to restore version", true);
+      return false;
+    }
+  } catch (err) {
+    setGlobalMessage("Network error while restoring", true);
+    return false;
+  }
+}
+
+// Carousel rendering
+async function loadCarouselSlides() {
+  try {
+    const res = await adminFetch("/api/admin/appearance/carousel/slides");
+    if (res.ok) {
+      const data = await res.json();
+      appearanceSettings.carousel.slides = data;
+      renderCarouselManager();
+    }
+  } catch (err) {
+    console.error("Failed to load carousel slides:", err);
+  }
+}
+
+function renderCarouselManager() {
+  const container = $("carouselSlidesList");
+  if (!container) return;
+
+  container.innerHTML = "";
+  const slides = appearanceSettings.carousel.slides || [];
+
+  if (slides.length === 0) {
+    $("carouselEmptyState").hidden = false;
+    return;
+  }
+
+  $("carouselEmptyState").hidden = true;
+
+  slides.forEach((slide, index) => {
+    const item = document.createElement("div");
+    item.className = "sortable-slide-item";
+    item.draggable = true;
+    item.dataset.sortOrder = slide.sort_order;
+    item.dataset.slideId = slide.id;
+    item.innerHTML = `
+      <div class="sortable-handle" title="Drag to reorder">≡</div>
+      <img class="slide-thumb" src="${slide.image_url || ''}" alt="${slide.title || 'Slide'} ${index + 1}" />
+      <div class="slide-info">
+        <h4 class="slide-title">${slide.eyebrow || 'Slide ' + (index + 1)}</h4>
+        <div class="slide-meta">
+          <span class="slide-badge ${slide.is_active ? 'active' : 'inactive'}">${slide.is_active ? 'Active' : 'Inactive'}</span>
+          <span>#${slide.id}</span>
+        </div>
+      </div>
+      <div class="slide-actions">
+        <button class="button button-secondary" type="button" data-action="edit" data-slide-id="${slide.id}">Edit</button>
+        <button class="button button-secondary" type="button" data-action="toggle" data-slide-id="${slide.id}">
+          ${slide.is_active ? 'Deactivate' : 'Activate'}
+        </button>
+      </div>
+    `;
+    container.appendChild(item);
+  });
+
+  initDragAndDrop(container);
+}
+
+function initDragAndDrop(container) {
+  let dragItem = null;
+
+  container.addEventListener("dragstart", e => {
+    const item = e.target.closest(".sortable-slide-item");
+    if (item) {
+      dragItem = item;
+      item.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+    }
+  });
+
+  container.addEventListener("dragover", e => {
+    e.preventDefault();
+    const item = e.target.closest(".sortable-slide-item");
+    if (item && item !== dragItem) {
+      const rect = item.getBoundingClientRect();
+      const above = e.clientY < rect.top + rect.height / 2;
+      if (above) {
+        item.after(dragItem);
+      } else {
+        item.before(dragItem);
+      }
+    }
+  });
+
+  container.addEventListener("drop", async e => {
+    e.preventDefault();
+    if (dragItem) {
+      const slides = Array.from(container.querySelectorAll(".sortable-slide-item"));
+      const updates = slides.map((item, index) => ({
+        id: parseInt(item.dataset.slideId),
+        sort_order: index
+      }));
+      await adminFetch("/api/admin/appearance/carousel/slides/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ slides: updates })
+      });
+      dragItem.classList.remove("dragging");
+      setGlobalMessage("Slides reordered");
+      loadCarouselSlides();
+    }
+    dragItem = null;
+  });
+
+  container.addEventListener("dragend", () => {
+    if (dragItem) dragItem.classList.remove("dragging");
+    dragItem = null;
+  });
+
+  // Add click handlers for edit and toggle buttons
+  container.querySelectorAll("[data-action]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const action = btn.dataset.action;
+      const slideId = parseInt(btn.dataset.slideId);
+      if (action === "edit") openCarouselSlideEditor(slideId);
+      if (action === "toggle") toggleSlideVisibility(slideId);
+    });
+  });
+}
+
+async function openCarouselSlideEditor(slideId) {
+  const slide = appearanceSettings.carousel.slides.find(s => s.id === slideId);
+  if (!slide) return;
+  const active = confirm("Set slide #" + slideId + " as active?\nOK = Active, Cancel = Inactive");
+  await toggleSlideVisibility(slideId, active);
+}
+
+async function toggleSlideVisibility(id, visible) {
+  try {
+    const res = await adminFetch("/api/admin/appearance/carousel/slides/" + id + "/visibility", {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: visible })
+    });
+    if (res.ok) setGlobalMessage((visible ? "Activated" : "Deactivated") + " slide #" + id);
+    loadCarouselSlides();
+  } catch (err) {
+    setGlobalMessage("Failed to update slide", true);
+  }
+}
+
+async function createCarouselSlide() {
+  const newSlide = {
+    sort_order: 0,
+    is_active: true,
+    eyebrow: "New Slide",
+    title: "Slide Title",
+    subtitle: "Slide subtitle goes here",
+    image_url: "",
+    bg_gradient_1: "#071433",
+    bg_gradient_2: "#10306b"
+  };
+  try {
+    const res = await adminFetch("/api/admin/appearance/carousel/slides", {
+      method: "POST",
+      body: JSON.stringify(newSlide)
+    });
+    if (res.ok) {
+      setGlobalMessage("New slide created");
+      loadCarouselSlides();
+    }
+  } catch (err) {
+    setGlobalMessage("Failed to create slide", true);
+  }
+}
+
+// Theme rendering
+function loadThemePresets() {
+  return [
+    { id: 1, name: "Default Green", active: true },
+    { id: 2, name: "Warm Orange", active: false },
+    { id: 3, name: "Forest Green", active: false },
+    { id: 4, name: "Deep Magenta", active: false }
+  ];
+}
+
+function renderThemeCustomizer() {
+  const container = $("themePresets");
+  if (!container) return;
+
+  const presets = loadThemePresets();
+  container.innerHTML = "";
+
+  presets.forEach(preset => {
+    const card = document.createElement("div");
+    card.className = "palette-preset-card " + (preset.active ? "active" : "");
+    card.dataset.presetId = preset.id;
+    card.innerHTML = `
+      <div class="preset-colors">
+        <div class="preset-color-swatch" style="background:#176345"></div>
+        <div class="preset-color-swatch" style="background:#e8e0df"></div>
+        <div class="preset-color-swatch" style="background:#040a1c"></div>
+        <div class="preset-color-swatch" style="background:#0b2152"></div>
+      </div>
+      <div class="preset-info">
+        <h4>${preset.name}</h4>
+        <span class="muted">Green palette</span>
+      </div>
+      ${preset.active ? '<span class="preset-badge active">ACTIVE</span>' : ''}
+    `;
+    container.appendChild(card);
+  });
+
+  const customFields = $("customPaletteFields");
+  if (customFields) {
+    const primary = appearanceSettings.theme?.custom?.variables?.["--primary"] || "#176345";
+    customFields.innerHTML = Object.entries(getThemeVariables()).map(([name, value]) => `
+      <div class="color-input-group">
+        <label>${name}</label>
+        <input type="color" value="${value}" data-var="${name}" />
+        <span class="color-value">${value}</span>
+      </div>
+    `).join("");
+
+    customFields.querySelectorAll("input[type='color']").forEach(input => {
+      input.value = appearanceSettings.theme?.custom?.variables?.[input.dataset.var] || getDefaultVariable(input.dataset.var);
+      input.addEventListener("input", updateThemeVariable);
+    });
+  }
+
+  updateThemePreview();
+}
+
+function getThemeVariables() {
+  return {
+    "--primary": "#176345",
+    "--accent": "#e8e0df",
+    "--bg-1": "#040a1c",
+    "--bg-2": "#0b2152",
+    "--ink": "#f3f6ff",
+    "--ink-muted": "rgba(243, 246, 255, 0.72)",
+    "--glass-bg": "rgba(255, 255, 255, 0.1)",
+    "--glass-border": "rgba(255, 255, 255, 0.22)",
+    "--glass-shadow": "0 12px 32px rgba(0, 0, 0, 0.24)",
+    "--paper": "#fffaf4",
+    "--radius-card": "20px",
+    "--radius-pill": "999px"
+  };
+}
+
+function getDefaultVariable(name) {
+  const defaults = getThemeVariables();
+  return defaults[name] || "#000000";
+}
+
+function updateThemeVariable(e) {
+  const varName = e.target.dataset.var;
+  const value = e.target.value;
+  const swatch = e.target.nextElementSibling;
+  if (swatch) swatch.textContent = value;
+
+  const root = document.documentElement.style;
+  root.setProperty(varName, value);
+  updateThemePreview();
+}
+
+function updateThemePreview() {
+  const preview = $("themeLivePreview");
+  if (preview) {
+    const root = document.documentElement.style;
+    Object.entries(getThemeVariables()).forEach(([name, value]) => {
+      const stored = appearanceSettings.theme?.custom?.variables?.[name] || value;
+      root.setProperty(name, stored);
+    });
+  }
+}
+
+// Header rendering
+function renderHeaderEditor() {
+  const header = appearanceSettings.header || {};
+
+  $("headerPhone").value = header.topBar?.phone || "+919846500877";
+  $("headerWhatsApp").value = header.topBar?.whatsapp || "919846500877";
+  $("headerOfferText").value = header.topBar?.offerText || "Trusted weighing solutions...";
+  $("headerShopNowText").value = header.topBar?.shopNowText || "Shop Now";
+  $("headerShopNowUrl").value = header.topBar?.shopNowUrl || "products.html";
+
+  $("headerShowPhone").checked = header.topBar?.showPhone !== false;
+  $("headerShowWhatsApp").checked = header.topBar?.showWhatsApp !== false;
+  $("headerShowOffer").checked = header.topBar?.showOffer !== false;
+  $("headerShowShopNow").checked = header.topBar?.showShopNow !== false;
+
+  $("headerLogoAlt").value = header.navbar?.logoAlt || "ALFA SYSTEMS";
+  $("headerSearchPlaceholder").value = header.navbar?.searchPlaceholder || "Search products";
+
+  const navIcons = header.navbar?.navIcons || {};
+  $("navIconHome").checked = navIcons.home !== false;
+  $("navIconProducts").checked = navIcons.products !== false;
+  $("navIconServices").checked = navIcons.services !== false;
+  $("navIconOrders").checked = navIcons.orders !== false;
+  $("navIconAccount").checked = navIcons.account !== false;
+  $("navIconCart").checked = navIcons.cart !== false;
+}
+
+// Typography rendering
+function renderTypographyEditor() {
+  const typography = appearanceSettings.typography || {};
+
+  $("typographyDisplayFont").value = typography.displayFont?.family || "Fraunces";
+  $("typographyUIFont").value = typography.uiFont?.family || "Inter";
+  $("typographyBaseSize").value = typography.scale?.base || "1rem";
+  $("typographyRatio").value = typography.scale?.ratio || 1.25;
+  $("typographyFluid").checked = typography.scale?.fluid !== false;
+  $("typographyClampMin").value = typography.scale?.clampMin || "0.875rem";
+  $("typographyClampMax").value = typography.scale?.clampMax || "1.25rem";
+
+  const headings = typography.headings || {};
+  ["h1", "h2", "h3"].forEach(h => {
+    const hData = headings[h] || {};
+    $(`typography${h.toUpperCase()}Size`).value = hData.size || "";
+    $(`typography${h.toUpperCase()}Weight`).value = hData.weight || 700;
+    $(`typography${h.toUpperCase()}LineHeight`).value = hData.lineHeight || 1.2;
+    $(`typography${h.toUpperCase()}LetterSpacing`).value = hData.letterSpacing || "0";
+  });
+
+  const body = typography.body || {};
+  $("typographyBodySize").value = body.size || "1rem";
+  $("typographyBodyLineHeight").value = body.lineHeight || 1.65;
+  $("typographyBodyLetterSpacing").value = body.letterSpacing || "0";
+
+  const buttons = typography.buttons || {};
+  $("typographyButtonSize").value = buttons.size || "0.88rem";
+  $("typographyButtonWeight").value = buttons.weight || 750;
+  $("typographyButtonLetterSpacing").value = buttons.letterSpacing || "0";
+}
+
+// Product display rendering
+function renderProductDisplayEditor() {
+  const settings = appearanceSettings.productDisplay || {};
+
+  $("productLayout").value = settings.layout || "grid";
+  $("productCardsPerRowDesktop").value = settings.cardsPerRow?.desktop || 3;
+  $("productCardsPerRowTablet").value = settings.cardsPerRow?.tablet || 2;
+  $("productCardsPerRowMobile").value = settings.cardsPerRow?.mobile || 1;
+  $("productCardsPerRowWide").value = settings.cardsPerRow?.wide || 4;
+
+  $("productImageAspectRatio").value = settings.imageAspectRatio || "1:1";
+  $("productCardStyle").value = settings.cardStyle || "paper";
+  $("productHoverEffect").value = settings.hoverEffect || "lift";
+
+  const show = settings.show || {};
+  $("showPrice").checked = show.price !== false;
+  $("showOldPrice").checked = show.oldPrice !== false;
+  $("showBadge").checked = show.badge !== false;
+  $("showWishlist").checked = show.wishlist !== false;
+  $("showBrand").checked = show.brand || false;
+  $("showRating").checked = show.rating || false;
+
+  $("askPriceText").value = settings.askPriceText || "Ask price";
+  $("askPriceProductPageText").value = settings.askPriceProductPageText || "Price on request";
+  $("quickViewEnabled").checked = settings.quickViewEnabled !== false;
+}
+
+// Footer rendering
+function renderFooterEditor() {
+  const footer = appearanceSettings.footer || {};
+  const brand = footer.brand || {};
+
+  $("footerLogoAlt").value = brand.logoAlt || "ALFA SYSTEMS";
+  $("footerTagline").value = brand.tagline || "";
+  $("footerCopyright").value = footer.copyright || "© ALFA SYSTEMS";
+  $("footerDisclaimer").value = footer.disclaimer || "";
+
+  $("footerBgColor").value = footer.styles?.backgroundColor || "#040a1c";
+  $("footerTextColor").value = footer.styles?.textColor || "#f3f6ff";
+  $("footerLinkColor").value = footer.styles?.linkColor || "#e8e0df";
+  $("footerLinkHoverColor").value = footer.styles?.linkHoverColor || "#ffffff";
+  $("footerBorderColor").value = footer.styles?.borderColor || "rgba(255,255,255,0.14)";
+}
+
+// Live preview rendering
+function renderLivePreview() {
+  const previewFrame = $("previewFrame");
+  const statusEl = $("previewStatus");
+  const mode = appearanceSettings.preview?.mode || "draft";
+
+  if (statusEl) {
+    statusEl.textContent = mode === "draft" ? "Draft" : "Published";
+    statusEl.className = "preview-status " + mode;
+  }
+
+  if (mode === "draft") {
+    injectPreviewStyles();
+  }
+}
+
+function injectPreviewStyles() {
+  const theme = appearanceSettings.theme || {};
+  const customVars = theme.custom?.variables || getThemeVariables();
+
+  let styleEl = document.getElementById("__claude_preview_styles__");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "__claude_preview_styles__";
+    document.head.appendChild(styleEl);
+  }
+
+  const cssVars = Object.entries(customVars || {}).map(([k, v]) => `${k}: ${v};`).join("\n");
+  styleEl.textContent = `:root {\n${cssVars}\n}`;
+}
+
+// Add appearance event handlers after the existing event handlers
+async function initAppearanceView() {
+  // Carousel event handlers
+  $("carouselAddSlide")?.addEventListener("click", createCarouselSlide);
+  $("carouselSaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("carousel", appearanceSettings.carousel);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("carouselPublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("carousel");
+    if (published) setGlobalMessage("Published");
+  });
+  $("carouselHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("carousel");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
+  // Header event handlers
+  $("headerSaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("header", appearanceSettings.header);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("headerPublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("header");
+    if (published) setGlobalMessage("Published");
+  });
+  $("headerHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("header");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
+  // Theme event handlers
+  $("themeSaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("theme", appearanceSettings.theme);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("themePublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("theme");
+    if (published) setGlobalMessage("Published");
+  });
+  $("themeHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("theme");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+  $("themeExport")?.addEventListener("click", () => {
+    const data = JSON.stringify(appearanceSettings.theme || {}, null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "theme-settings.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  // Typography event handlers
+  $("typographySaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("typography", appearanceSettings.typography);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("typographyPublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("typography");
+    if (published) setGlobalMessage("Published");
+  });
+  $("typographyHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("typography");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
+  // Product display event handlers
+  $("productDisplaySaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("productDisplay", appearanceSettings.productDisplay);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("productDisplayPublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("productDisplay");
+    if (published) setGlobalMessage("Published");
+  });
+  $("productDisplayHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("productDisplay");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
+  // Footer event handlers
+  $("footerSaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("footer", appearanceSettings.footer);
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("footerPublish")?.addEventListener("click", async () => {
+    const published = await publishAppearance("footer");
+    if (published) setGlobalMessage("Published");
+  });
+  $("footerHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("footer");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
+  // Preview event handlers
+  $("previewToggleDraft")?.addEventListener("click", async () => {
+    const mode = appearanceSettings.preview?.mode === "draft" ? "published" : "draft";
+    appearanceSettings.preview.mode = mode;
+    $("previewStatus").textContent = mode === "draft" ? "Draft" : "Published";
+    $("previewStatus").className = "preview-status " + mode;
+    renderLivePreview();
+  });
+  $("previewReload")?.addEventListener("click", () => {
+    if ($("previewFrame")) $("previewFrame").contentWindow?.location.reload();
+  });
+  $("previewExit")?.addEventListener("click", () => {
+    switchView("dashboard");
+  });
+  $("previewViewport")?.addEventListener("change", async () => {
+    const vp = $("previewViewport").value;
+    if ($("previewFrame")) {
+      if (vp === "mobile") {
+        $("previewFrame").className = "preview-frame mobile";
+      } else if (vp === "tablet") {
+        $("previewFrame").className = "preview-frame tablet";
+      } else {
+        $("previewFrame").className = "preview-frame";
+      }
+    }
+  });
+
+  // Preset selection
+  document.querySelectorAll(".palette-preset-card").forEach(card => {
+    card?.addEventListener("click", async () => {
+      document.querySelectorAll(".palette-preset-card").forEach(c => c.classList.remove("active"));
+      card.classList.add("active");
+      const presetId = parseInt(card.dataset.presetId);
+      setGlobalMessage("Preset selected");
+    });
+  });
+}
+
+// Call initAppearanceView after DOM is ready
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initAppearanceView);
+} else {
+  initAppearanceView();
+}
 
 async function restoreSession() {
   if (!adminPw) return;
@@ -1578,3 +2805,260 @@ async function restoreSession() {
 }
 
 restoreSession();
+
+// Notification and Offer integration
+
+async function loadNotifications() {
+  try {
+    const res = await adminFetch("/api/admin/notifications");
+    if (!res.ok) throw new Error("Could not load notifications");
+    const notifications = await res.json();
+    renderNotifications(notifications);
+  } catch (err) {
+    setGlobalMessage("Could not load notifications.", true);
+  }
+}
+
+function renderNotifications(notifications) {
+  const list = $("notificationsList");
+  const unreadCount = $("notificationsUnreadCount");
+  const state = $("notificationsState");
+
+  // Count unread
+  const unread = notifications.filter(n => !n.is_read).length;
+  unreadCount.textContent = unread > 0 ? unread + " new" : "";
+  unreadCount.hidden = unread === 0;
+
+  list.replaceChildren();
+  state.hidden = true;
+
+  if (!notifications.length) {
+    list.innerHTML = '<span class="muted">No notifications</span>';
+    return;
+  }
+
+  notifications.forEach(function (notif) {
+    const item = el("article", null, "notification-item");
+    const header = el("div", null, "notification-head");
+    const title = el("strong", notif.title);
+    const time = el("small", formatOrderDate(notif.createdAt), "muted-text");
+    header.append(title, time);
+
+    const body = el("p", notif.message || "", "notification-body");
+    item.append(header, body);
+
+    const footer = el("div", null, "notification-foot");
+    const readStatus = el("span", notif.is_read ? "Read" : "Unread", "muted-text");
+    const actions = el("div", null, "notification-actions");
+    const markRead = el("button", "Mark read", "button button-subtle");
+    markRead.type = "button";
+
+    markRead.addEventListener("click", async function () {
+      try {
+        const response = await adminFetch("/api/admin/notifications/" + notif.id + "/read", {
+          method: "PATCH",
+        });
+        if (!response.ok) {
+          setGlobalMessage("Could not mark notification as read.", true);
+          return;
+        }
+        loadNotifications(); // Refresh
+        setGlobalMessage("Notification marked as read.", false);
+      } catch (err) {
+        setGlobalMessage("Could not mark notification as read.", true);
+      }
+    });
+
+    const deleteBtn = el("button", "Delete", "button button-danger button-subtle");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", async function () {
+      if (confirm("Delete this notification?")) {
+        try {
+          const response = await adminFetch("/api/admin/notifications/" + notif.id, {
+            method: "DELETE",
+          });
+          if (!response.ok) {
+            setGlobalMessage("Could not delete notification.", true);
+            return;
+          }
+          loadNotifications(); // Refresh
+          setGlobalMessage("Notification deleted.", false);
+        } catch (err) {
+          setGlobalMessage("Could not delete notification.", true);
+        }
+      }
+    });
+
+    actions.append(markRead, deleteBtn);
+    footer.append(readStatus, actions);
+    item.append(footer);
+    list.appendChild(item);
+  });
+}
+
+async function loadOffers() {
+  try {
+    const res = await adminFetch("/api/admin/offers");
+    if (!res.ok) throw new Error("Could not load offers");
+    const offers = await res.json();
+    renderOffers(offers);
+    $("emptyOffers").hidden = offers.length > 0;
+    $("offersTableWrap").hidden = false;
+  } catch (err) {
+    setGlobalMessage("Could not load offers.", true);
+  }
+}
+
+function renderOffers(offers) {
+  const body = $("offersBody");
+  body.replaceChildren();
+
+  if (!offers.length) {
+    $("emptyOffers").hidden = false;
+    $("offersTableWrap").hidden = true;
+    return;
+  }
+
+  $("emptyOffers").hidden = true;
+  $("offersTableWrap").hidden = false;
+
+  offers.forEach(function (offer) {
+    const row = el("tr", null, "offer-row");
+
+    const codeCell = el("td", offer.code);
+    const nameCell = el("td", offer.name || "");
+
+    const discountValue = Number(offer.discount_value || 0);
+    const discountType = offer.discount_type || "percentage";
+    const discountCell = el("td", discountType === "percentage" ? discountValue + "%" : "₹" + discountValue.toFixed(2));
+
+    const typeCell = el("td", discountType);
+
+    const minCell = el("td", offer.min_order_amount ? "₹" + offer.min_order_amount.toFixed(2) : "-");
+
+    const usesCell = el("td", offer.current_uses + "/" + (offer.max_uses || "∞"));
+
+    const statusCell = el("td", offer.is_active ? "Active" : "Inactive");
+
+    const actionsCell = el("td");
+    const editBtn = el("button", "Edit", "button button-subtle");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", function () {
+      openOfferEditor(offer);
+    });
+
+    const toggleBtn = el("button", offer.is_active ? "Deactivate" : "Activate", "button button-primary");
+    toggleBtn.type = "button";
+    toggleBtn.addEventListener("click", async function () {
+      try {
+        const response = await adminFetch("/api/admin/offers/" + offer.id + "/toggle", {
+          method: "PATCH",
+        });
+        if (!response.ok) {
+          setGlobalMessage("Could not toggle offer.", true);
+          return;
+        }
+        const data = await response.json();
+        renderOffers([data]); // Refresh just this one
+        setGlobalMessage("Offer " + (data.is_active ? "activated" : "deactivated") + ".", false);
+      } catch (err) {
+        setGlobalMessage("Could not toggle offer.", true);
+      }
+    });
+
+    actions.append(editBtn, toggleBtn);
+
+    row.append(codeCell, nameCell, discountCell, typeCell, minCell, usesCell, statusCell, actionsCell);
+    body.appendChild(row);
+  });
+}
+
+function formatOrderDate(dateString) {
+  if (!dateString) return "—";
+  const d = new Date(dateString);
+  if (isNaN(d)) return dateString;
+  return d.toLocaleDateString();
+}
+
+// Open offer editor modal
+function openOfferEditor(offer) {
+  $("editorTitle").textContent = offer.id ? "Edit offer" : "Add offer";
+  $("productId").value = offer.id || "";
+  $("productName").value = offer.code || "";
+  $("productCategory").value = offer.name || "";
+  $("productPrice").value = offer.discount_value || "";
+  $("productUsedFor").value = offer.description || "";
+  $("editorModal").hidden = false;
+}
+
+// Close offer editor
+function closeOfferEditor() {
+  $("editorModal").hidden = true;
+  $("productId").value = "";
+  $("productName").value = "";
+  $("productCategory").value = "";
+  $("productPrice").value = "";
+  $("productUsedFor").value = "";
+}
+
+// Save offer
+async function saveOffer(event) {
+  event.preventDefault();
+  const offerId = $("productId").value;
+  const code = $("productName").value;
+  const name = $("productCategory").value;
+  const description = $("productUsedFor").value;
+  const discountValue = Number($("productPrice").value);
+  const discountType = $("uploadPreset").value || "percentage";
+  const minOrderAmount = 0;
+
+  if (!code) {
+    setGlobalMessage("Offer code is required.", true);
+    return;
+  }
+  if (!name) {
+    setGlobalMessage("Offer name is required.", true);
+    return;
+  }
+  if (discountValue <= 0) {
+    setGlobalMessage("Discount value must be positive.", true);
+    return;
+  }
+
+  try {
+    let response;
+    if (offerId) {
+      response = await adminFetch("/api/admin/offers/" + offerId, {
+        method: "PATCH",
+        body: JSON.stringify({ code, name, description, discountValue, discountType, min_order_amount: minOrderAmount }),
+      });
+    } else {
+      const timestampCode = code + Date.now().toString(36).padStart(6, '0').toUpperCase();
+      response = await adminFetch("/api/admin/offers", {
+        method: "POST",
+        body: JSON.stringify({ code: timestampCode, name, description, discountValue, discountType, min_order_amount: minOrderAmount }),
+      });
+    }
+    if (!response.ok) {
+      setGlobalMessage("Could not save offer.", true);
+      return;
+    }
+    const data = await response.json();
+    closeOfferEditor();
+    loadOffers();
+    setGlobalMessage("Offer " + (offerId ? "updated" : "created") + ".", false);
+  } catch (err) {
+    setGlobalMessage("Could not save offer.", true);
+  }
+}
+
+// Add offer save to productForm submit
+$("productForm").addEventListener("submit", saveOffer);
+
+// Modal close button
+$("closeEditor").addEventListener("click", closeOfferEditor);
+
+// Close on overlay click
+$("editorModal").addEventListener("click", function (e) {
+  if (e.target === this) closeOfferEditor();
+});
