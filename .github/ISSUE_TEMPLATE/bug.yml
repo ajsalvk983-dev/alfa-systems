@@ -1,0 +1,26 @@
+name: Bug report
+description: Capture a reproducible problem
+title: "[Bug]: "
+labels: ["type: bug", "status: triage"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Expected behavior
+    validations: {required: true}
+  - type: dropdown
+    attributes:
+      label: Severity
+      options: [P0, P1, P2, P3]
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Test and rollback notes
+    validations: {required: true}
