@@ -1880,7 +1880,10 @@ function switchView(view) {
   $("customersView").hidden = !customers;
   $("serviceRequestsView").hidden = !serviceRequests;
   $("settingsView").hidden = !settings;
-  $("appearanceView").hidden = !appearance && !appearanceSubView;
+  $("appearanceView").hidden = !appearance;
+  document.querySelectorAll(".sub-view").forEach(function (subView) {
+    subView.hidden = !appearanceSubView || subView.id !== view + "View";
+  });
 
   $("pageTitle").textContent = dashboard ? "Overview" : orders ? "Orders" : customers ? "Customers" : serviceRequests ? "Service requests" : settings ? "Settings" : appearance ? "Website Appearance" : "Products";
 
@@ -1973,6 +1976,12 @@ document.querySelectorAll("[data-product-status]").forEach(function (tab) {
     });
     renderProducts();
   });
+});
+document.querySelector(".appearance-subnav")?.addEventListener("click", function (event) {
+  const link = event.target.closest("[data-view]");
+  if (!link) return;
+  event.preventDefault();
+  switchView(link.dataset.view);
 });
 $("adminGlobalSearch").addEventListener("input", function () {
   $("searchInput").value = $("adminGlobalSearch").value;
@@ -2069,6 +2078,7 @@ document.addEventListener("keydown", function (event) {
 // Website Appearance Studio Module
 
 let appearanceSettings = {
+  landing: {},
   carousel: { slides: [], settings: {} },
   header: {},
   theme: {},
@@ -2105,7 +2115,8 @@ async function loadAppearanceSubView(view) {
     return;
   }
 
-  const section = view.replace("appearance-", "");
+  const viewSection = view.replace("appearance-", "");
+  const section = viewSection === "product-display" ? "product-display" : viewSection;
   try {
     const res = await adminFetch("/api/admin/appearance/" + section);
     if (res.ok) {
@@ -2115,9 +2126,11 @@ async function loadAppearanceSubView(view) {
       if (section === "carousel") {
         appearanceSettings.carousel.slides = data.slides || [];
         appearanceSettings.carousel.settings = data.settings || {};
+        if (data.draft?.slides) appearanceSettings.carousel.slides = data.draft.slides;
         renderCarouselManager();
       } else {
-        if (data.draft) appearanceSettings[section] = { ...appearanceSettings[section], ...data.draft };
+        const settingsKey = section === "product-display" ? "productDisplay" : section;
+        if (data.draft) appearanceSettings[settingsKey] = { ...appearanceSettings[settingsKey], ...data.draft };
         renderAppearanceSubView(view, data.published || {}, data.draft || {});
       }
     } else {
@@ -2126,6 +2139,16 @@ async function loadAppearanceSubView(view) {
   } catch (err) {
     renderEmptyAppearanceSubView(view);
   }
+}
+
+function renderAppearanceSubView(view) {
+  if (view === "appearance-landing") renderLandingEditor();
+  if (view === "appearance-header") renderHeaderEditor();
+  if (view === "appearance-theme") renderThemeCustomizer();
+  if (view === "appearance-typography") renderTypographyEditor();
+  if (view === "appearance-product-display") renderProductDisplayEditor();
+  if (view === "appearance-footer") renderFooterEditor();
+  renderLivePreview();
 }
 
 function renderEmptyAppearanceSubView(view) {
@@ -2145,7 +2168,8 @@ async function saveAppearanceDraft(section, settings) {
     });
     if (res.ok) {
       setGlobalMessage("Draft saved");
-      appearanceSettings[section] = { ...appearanceSettings[section], ...settings };
+      const settingsKey = section === "product-display" ? "productDisplay" : section;
+      appearanceSettings[settingsKey] = { ...appearanceSettings[settingsKey], ...settings };
       return true;
     } else {
       const err = await res.json().catch(() => ({}));
@@ -2161,7 +2185,9 @@ async function saveAppearanceDraft(section, settings) {
 // Publish settings for a section
 async function publishAppearance(section) {
   try {
-    const settings = appearanceSettings[section] || {};
+    const settingsKey = section === "product-display" ? "productDisplay" : section;
+    const settings = appearanceSettings[settingsKey] || {};
+    if (!await saveAppearanceDraft(section, settings)) return null;
     const res = await adminFetch("/api/admin/appearance/" + section + "/publish", {
       method: "POST",
       body: JSON.stringify({ settings })
@@ -2227,17 +2253,280 @@ async function restoreAppearanceVersion(section, version) {
   }
 }
 
+function renderLandingEditor() {
+  const settings = appearanceSettings.landing || {};
+  const hero = settings.hero || {};
+  const about = settings.about || {};
+  const sections = settings.sections || {};
+  $("landingHeroEyebrow").value = hero.eyebrow || "ALFA SYSTEMS · Weighing solutions";
+  $("landingHeroHeading").value = hero.heading || "Reliable weighing for demanding work.";
+  $("landingHeroDescription").value = hero.description || "Explore robust platform scales backed by practical advice, delivery across Kerala and dependable after-sales support.";
+  $("landingHeroCtaText").value = hero.ctaText || "Explore platform scales";
+  $("landingHeroCtaUrl").value = hero.ctaUrl || "product.html?id=tvs-platform";
+  $("landingAboutHeading").value = about.heading || "Practical equipment, backed by experience";
+  $("landingAboutDescription").value = about.description || "ALFA SYSTEMS has been serving customers for 5 years, backed by 18 years of industry experience. We focus on weighing solutions and the support that helps customers use and maintain their equipment.";
+  $("landingAboutCtaText").value = about.ctaText || "About ALFA SYSTEMS";
+  $("landingAboutCtaUrl").value = about.ctaUrl || "about.html";
+  $("landingShowProducts").checked = sections.products !== false;
+  $("landingShowTrust").checked = sections.trust !== false;
+  $("landingShowCategories").checked = sections.categories !== false;
+  $("landingShowServices").checked = sections.services !== false;
+  $("landingShowAbout").checked = sections.about !== false;
+  $("landingFeaturedCount").value = Number(settings.featuredProductCount || 0);
+  const order = Array.isArray(settings.sectionOrder) ? settings.sectionOrder : ["products", "trust", "categories", "about", "services"];
+  const labels = { products: "Featured Products", trust: "Business Strengths", categories: "Categories", about: "About", services: "Services" };
+  const list = $("landingSectionOrder");
+  list.replaceChildren();
+  order.filter(key => labels[key]).forEach((key, index, entries) => {
+    const item = document.createElement("li");
+    item.dataset.section = key;
+    const label = document.createElement("span");
+    label.textContent = labels[key];
+    const up = document.createElement("button");
+    up.type = "button";
+    up.textContent = "Up";
+    up.disabled = index === 0;
+    up.dataset.orderMove = "-1";
+    const down = document.createElement("button");
+    down.type = "button";
+    down.textContent = "Down";
+    down.disabled = index === entries.length - 1;
+    down.dataset.orderMove = "1";
+    item.append(label, up, down);
+    list.appendChild(item);
+  });
+}
+
+function collectLandingEditor() {
+  appearanceSettings.landing = {
+    hero: {
+      eyebrow: $("landingHeroEyebrow").value.trim(),
+      heading: $("landingHeroHeading").value.trim(),
+      description: $("landingHeroDescription").value.trim(),
+      ctaText: $("landingHeroCtaText").value.trim(),
+      ctaUrl: $("landingHeroCtaUrl").value.trim()
+    },
+    about: {
+      heading: $("landingAboutHeading").value.trim(),
+      description: $("landingAboutDescription").value.trim(),
+      ctaText: $("landingAboutCtaText").value.trim(),
+      ctaUrl: $("landingAboutCtaUrl").value.trim()
+    },
+    sections: {
+      products: $("landingShowProducts").checked,
+      trust: $("landingShowTrust").checked,
+      categories: $("landingShowCategories").checked,
+      services: $("landingShowServices").checked,
+      about: $("landingShowAbout").checked
+    },
+    sectionOrder: Array.from($("landingSectionOrder").children).map(item => item.dataset.section),
+    featuredProductCount: Math.max(0, Math.min(20, Number($("landingFeaturedCount").value) || 0))
+  };
+  return appearanceSettings.landing;
+}
+
+function renderAnnouncementMessages() {
+  const header = appearanceSettings.header || {};
+  const announcement = header.announcement || {};
+  $("announcementEnabled").checked = announcement.enabled === true;
+  $("announcementBgColor").value = /^#[0-9a-f]{6}$/i.test(announcement.backgroundColor || "") ? announcement.backgroundColor : "#176345";
+  $("announcementTextColor").value = /^#[0-9a-f]{6}$/i.test(announcement.textColor || "") ? announcement.textColor : "#ffffff";
+  const list = $("announcementMessages");
+  list.replaceChildren();
+  (Array.isArray(announcement.messages) ? announcement.messages : []).forEach((message, index) => {
+    const row = document.createElement("div");
+    row.className = "announcement-message";
+    const fields = document.createElement("div");
+    fields.className = "announcement-fields";
+    const text = document.createElement("input");
+    text.type = "text";
+    text.value = message.text || "";
+    text.placeholder = "Announcement text";
+    text.setAttribute("aria-label", "Announcement text");
+    const url = document.createElement("input");
+    url.type = "url";
+    url.value = message.url || "";
+    url.placeholder = "Optional link (https:// or relative path)";
+    url.setAttribute("aria-label", "Announcement link");
+    fields.append(text, url);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button button-secondary";
+    remove.textContent = "Remove";
+    remove.dataset.removeAnnouncement = String(index);
+    row.append(fields, remove);
+    list.appendChild(row);
+  });
+}
+
+function getAppearanceImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value, window.location.href);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function collectHeaderEditor() {
+  const announcementRows = Array.from($("announcementMessages").children);
+  appearanceSettings.header = {
+    topBar: {
+      phone: $("headerPhone").value.trim(),
+      whatsapp: $("headerWhatsApp").value.trim(),
+      offerText: $("headerOfferText").value.trim(),
+      shopNowText: $("headerShopNowText").value.trim(),
+      shopNowUrl: $("headerShopNowUrl").value.trim(),
+      showPhone: $("headerShowPhone").checked,
+      showWhatsApp: $("headerShowWhatsApp").checked,
+      showOffer: $("headerShowOffer").checked,
+      showShopNow: $("headerShowShopNow").checked
+    },
+    navbar: {
+      logoUrl: appearanceSettings.header.navbar?.logoUrl || "",
+      logoAlt: $("headerLogoAlt").value.trim(),
+      searchPlaceholder: $("headerSearchPlaceholder").value.trim(),
+      navIcons: {
+        home: $("navIconHome").checked,
+        products: $("navIconProducts").checked,
+        services: $("navIconServices").checked,
+        orders: $("navIconOrders").checked,
+        account: $("navIconAccount").checked,
+        cart: $("navIconCart").checked
+      }
+    },
+    announcement: {
+      enabled: $("announcementEnabled").checked,
+      backgroundColor: $("announcementBgColor").value,
+      textColor: $("announcementTextColor").value,
+      messages: announcementRows.map(row => ({
+        text: row.querySelector("input[type='text']").value.trim(),
+        url: row.querySelector("input[type='url']").value.trim()
+      })).filter(message => message.text)
+    }
+  };
+  return appearanceSettings.header;
+}
+
+function collectThemeEditor() {
+  const variables = {};
+  Object.assign(variables, getThemeVariables(), appearanceSettings.theme?.custom?.variables || {});
+  document.querySelectorAll("#customPaletteFields input[type='color']").forEach(input => {
+    variables[input.dataset.var] = input.value;
+  });
+  appearanceSettings.theme = {
+    ...(appearanceSettings.theme || {}),
+    custom: { ...(appearanceSettings.theme?.custom || {}), variables }
+  };
+  return appearanceSettings.theme;
+}
+
+function collectTypographyEditor() {
+  appearanceSettings.typography = {
+    displayFont: { family: $("typographyDisplayFont").value, customUrl: $("typographyDisplayFontCustom").querySelector("input").value.trim() },
+    uiFont: { family: $("typographyUIFont").value, customUrl: $("typographyUIFontCustom").querySelector("input").value.trim() },
+    scale: {
+      base: $("typographyBaseSize").value.trim(),
+      ratio: Number($("typographyRatio").value) || 1.25,
+      fluid: $("typographyFluid").checked,
+      clampMin: $("typographyClampMin").value.trim(),
+      clampMax: $("typographyClampMax").value.trim()
+    },
+    headings: {
+      h1: { size: $("typographyH1Size").value.trim(), weight: Number($("typographyH1Weight").value) || 700, lineHeight: Number($("typographyH1LineHeight").value) || 1.2, letterSpacing: $("typographyH1LetterSpacing").value.trim() },
+      h2: { size: $("typographyH2Size").value.trim(), weight: Number($("typographyH2Weight").value) || 700, lineHeight: Number($("typographyH2LineHeight").value) || 1.15, letterSpacing: $("typographyH2LetterSpacing").value.trim() },
+      h3: { size: $("typographyH3Size").value.trim(), weight: Number($("typographyH3Weight").value) || 600, lineHeight: Number($("typographyH3LineHeight").value) || 1.25, letterSpacing: $("typographyH3LetterSpacing").value.trim() }
+    },
+    body: { size: $("typographyBodySize").value.trim(), lineHeight: Number($("typographyBodyLineHeight").value) || 1.65, letterSpacing: $("typographyBodyLetterSpacing").value.trim() },
+    buttons: { size: $("typographyButtonSize").value.trim(), weight: Number($("typographyButtonWeight").value) || 750, letterSpacing: $("typographyButtonLetterSpacing").value.trim() }
+  };
+  return appearanceSettings.typography;
+}
+
+function collectProductDisplayEditor() {
+  appearanceSettings.productDisplay = {
+    layout: $("productLayout").value,
+    cardsPerRow: {
+      desktop: Number($("productCardsPerRowDesktop").value) || 3,
+      tablet: Number($("productCardsPerRowTablet").value) || 2,
+      mobile: Number($("productCardsPerRowMobile").value) || 1,
+      wide: Number($("productCardsPerRowWide").value) || 4
+    },
+    productCount: Math.max(0, Math.min(100, Number($("productCount").value) || 0)),
+    imageAspectRatio: $("productImageAspectRatio").value,
+    cardStyle: $("productCardStyle").value,
+    hoverEffect: $("productHoverEffect").value,
+    show: {
+      price: $("showPrice").checked,
+      oldPrice: $("showOldPrice").checked,
+      badge: $("showBadge").checked,
+      wishlist: $("showWishlist").checked,
+      brand: $("showBrand").checked,
+      rating: $("showRating").checked
+    },
+    askPriceText: $("askPriceText").value.trim(),
+    askPriceProductPageText: $("askPriceProductPageText").value.trim(),
+    quickViewEnabled: $("quickViewEnabled").checked
+  };
+  return appearanceSettings.productDisplay;
+}
+
+function collectFooterEditor() {
+  const existing = appearanceSettings.footer || {};
+  const columns = Array.from($("footerColumns").children).map(column => ({
+    title: column.querySelector("[data-footer-column-title]").value.trim(),
+    links: Array.from(column.querySelectorAll(".column-links-list > .column-link-row")).map(row => ({
+      text: row.querySelector("[data-footer-link-text]").value.trim(),
+      url: row.querySelector("[data-footer-link-url]").value.trim()
+    })).filter(link => link.text)
+  })).filter(column => column.title || column.links.length);
+  const socialLinks = Array.from($("footerSocialIcons").children).map(row => ({
+    platform: row.querySelector("[data-social-platform]").value,
+    url: row.querySelector("[data-social-url]").value.trim()
+  })).filter(item => item.url);
+  appearanceSettings.footer = {
+    ...existing,
+    enabled: $("footerEnabled").checked,
+    brand: {
+      ...existing.brand,
+      logoUrl: existing.brand?.logoUrl || "",
+      logoAlt: $("footerLogoAlt").value.trim(),
+      tagline: $("footerTagline").value.trim()
+    },
+    columns,
+    socialLinks,
+    contact: {
+      phone: $("footerPhone").value.trim(),
+      email: $("footerEmail").value.trim(),
+      address: $("footerAddress").value.trim()
+    },
+    copyright: $("footerCopyright").value.trim(),
+    disclaimer: $("footerDisclaimer").value.trim(),
+    styles: {
+      backgroundColor: $("footerBgColor").value,
+      textColor: $("footerTextColor").value,
+      linkColor: $("footerLinkColor").value,
+      linkHoverColor: $("footerLinkHoverColor").value,
+      borderColor: $("footerBorderColor").value
+    }
+  };
+  return appearanceSettings.footer;
+}
+
 // Carousel rendering
 async function loadCarouselSlides() {
   try {
     const res = await adminFetch("/api/admin/appearance/carousel/slides");
+    if (!res.ok) throw new Error(await apiErrorMessage(res, "load carousel slides"));
     if (res.ok) {
       const data = await res.json();
       appearanceSettings.carousel.slides = data;
       renderCarouselManager();
+      renderLivePreview();
     }
   } catch (err) {
-    console.error("Failed to load carousel slides:", err);
+    setGlobalMessage(err.message || "Failed to load carousel slides.", true);
   }
 }
 
@@ -2259,25 +2548,39 @@ function renderCarouselManager() {
     const item = document.createElement("div");
     item.className = "sortable-slide-item";
     item.draggable = true;
-    item.dataset.sortOrder = slide.sort_order;
-    item.dataset.slideId = slide.id;
-    item.innerHTML = `
-      <div class="sortable-handle" title="Drag to reorder">≡</div>
-      <img class="slide-thumb" src="${slide.image_url || ''}" alt="${slide.title || 'Slide'} ${index + 1}" />
-      <div class="slide-info">
-        <h4 class="slide-title">${slide.eyebrow || 'Slide ' + (index + 1)}</h4>
-        <div class="slide-meta">
-          <span class="slide-badge ${slide.is_active ? 'active' : 'inactive'}">${slide.is_active ? 'Active' : 'Inactive'}</span>
-          <span>#${slide.id}</span>
-        </div>
-      </div>
-      <div class="slide-actions">
-        <button class="button button-secondary" type="button" data-action="edit" data-slide-id="${slide.id}">Edit</button>
-        <button class="button button-secondary" type="button" data-action="toggle" data-slide-id="${slide.id}">
-          ${slide.is_active ? 'Deactivate' : 'Activate'}
-        </button>
-      </div>
-    `;
+    item.dataset.sortOrder = String(slide.sort_order);
+    item.dataset.slideId = String(slide.id);
+    const handle = el("div", "≡", "sortable-handle");
+    handle.title = "Drag to reorder";
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "slide-thumb";
+    thumbnail.src = slide.image_url || "";
+    thumbnail.alt = (slide.title || "Slide") + " " + (index + 1);
+    const info = el("div", null, "slide-info");
+    info.appendChild(el("h4", slide.eyebrow || "Slide " + (index + 1), "slide-title"));
+    const meta = el("div", null, "slide-meta");
+    meta.appendChild(el("span", slide.is_active ? "Active" : "Inactive", "slide-badge " + (slide.is_active ? "active" : "inactive")));
+    meta.appendChild(el("span", "#" + slide.id));
+    info.appendChild(meta);
+    const actions = el("div", null, "slide-actions");
+    [
+      ["Edit", "edit", "button button-secondary"],
+      ["Upload image", "upload", "button button-secondary"],
+      ["Delete", "delete", "button button-danger"],
+      [slide.is_active ? "Deactivate" : "Activate", "toggle", "button button-secondary"]
+    ].forEach(([label, action, className]) => {
+      const button = el("button", label, className);
+      button.type = "button";
+      button.dataset.action = action;
+      button.dataset.slideId = String(slide.id);
+      actions.appendChild(button);
+    });
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/*";
+    file.hidden = true;
+    file.dataset.slideUpload = String(slide.id);
+    item.append(handle, thumbnail, info, actions, file);
     container.appendChild(item);
   });
 
@@ -2285,6 +2588,8 @@ function renderCarouselManager() {
 }
 
 function initDragAndDrop(container) {
+  if (container.dataset.dragHandlersAttached === "true") return;
+  container.dataset.dragHandlersAttached = "true";
   let dragItem = null;
 
   container.addEventListener("dragstart", e => {
@@ -2318,13 +2623,20 @@ function initDragAndDrop(container) {
         id: parseInt(item.dataset.slideId),
         sort_order: index
       }));
-      await adminFetch("/api/admin/appearance/carousel/slides/reorder", {
+      try {
+        const response = await adminFetch("/api/admin/appearance/carousel/slides/reorder", {
         method: "PATCH",
         body: JSON.stringify({ slides: updates })
       });
-      dragItem.classList.remove("dragging");
-      setGlobalMessage("Slides reordered");
-      loadCarouselSlides();
+        if (!response.ok) throw new Error(await apiErrorMessage(response, "reorder carousel slides"));
+        setGlobalMessage("Slides reordered");
+        await loadCarouselSlides();
+      } catch (error) {
+        setGlobalMessage(error.message || "Could not reorder carousel slides.", true);
+        renderCarouselManager();
+      } finally {
+        dragItem?.classList.remove("dragging");
+      }
     }
     dragItem = null;
   });
@@ -2334,23 +2646,69 @@ function initDragAndDrop(container) {
     dragItem = null;
   });
 
-  // Add click handlers for edit and toggle buttons
-  container.querySelectorAll("[data-action]").forEach(btn => {
-    btn.addEventListener("click", e => {
-      e.stopPropagation();
-      const action = btn.dataset.action;
-      const slideId = parseInt(btn.dataset.slideId);
-      if (action === "edit") openCarouselSlideEditor(slideId);
-      if (action === "toggle") toggleSlideVisibility(slideId);
-    });
+  container.addEventListener("click", event => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    event.stopPropagation();
+    const action = button.dataset.action;
+    const slideId = Number(button.dataset.slideId);
+    if (action === "edit") openCarouselSlideEditor(slideId);
+    if (action === "toggle") {
+      const slide = appearanceSettings.carousel.slides.find(item => Number(item.id) === slideId);
+      toggleSlideVisibility(slideId, slide ? !Boolean(slide.is_active) : false);
+    }
+    if (action === "delete") deleteCarouselSlide(slideId);
+    if (action === "upload") container.querySelector(`[data-slide-upload="${slideId}"]`)?.click();
+  });
+  container.addEventListener("change", event => {
+    const input = event.target.closest("[data-slide-upload]");
+    if (input) uploadCarouselSlideImage(event, Number(input.dataset.slideUpload));
   });
 }
 
 async function openCarouselSlideEditor(slideId) {
   const slide = appearanceSettings.carousel.slides.find(s => s.id === slideId);
   if (!slide) return;
-  const active = confirm("Set slide #" + slideId + " as active?\nOK = Active, Cancel = Inactive");
-  await toggleSlideVisibility(slideId, active);
+  const title = prompt("Slide title", slide.title || "");
+  if (title === null) return;
+  const subtitle = prompt("Slide description", slide.subtitle || "") ?? "";
+  const ctaText = prompt("Primary button text", slide.cta_primary_text || "") ?? "";
+  const ctaUrl = prompt("Primary button URL", slide.cta_primary_url || "") ?? "";
+  const imageUrl = prompt("Image URL", slide.image_url || "") ?? "";
+  const imageAlt = prompt("Image alt text", slide.image_alt || "") ?? "";
+  const eyebrow = prompt("Eyebrow text", slide.eyebrow || "") ?? "";
+  try {
+    const res = await adminFetch("/api/admin/appearance/carousel/slides/" + slideId, {
+      method: "PATCH",
+      body: JSON.stringify({
+        eyebrow,
+        title,
+        subtitle,
+        cta_primary_text: ctaText,
+        cta_primary_url: ctaUrl,
+        image_url: imageUrl,
+        image_alt: imageAlt
+      })
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to update slide");
+    setGlobalMessage("Slide updated");
+    await loadCarouselSlides();
+  } catch (err) {
+    setGlobalMessage(err.message || "Failed to update slide", true);
+  }
+}
+
+async function deleteCarouselSlide(slideId) {
+  const confirmed = await confirmAdminAction("Delete carousel slide #" + slideId + "? This cannot be undone.", "Delete slide");
+  if (!confirmed) return;
+  try {
+    const res = await adminFetch("/api/admin/appearance/carousel/slides/" + slideId, { method: "DELETE" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete slide");
+    setGlobalMessage("Slide deleted");
+    await loadCarouselSlides();
+  } catch (err) {
+    setGlobalMessage(err.message || "Failed to delete slide", true);
+  }
 }
 
 async function toggleSlideVisibility(id, visible) {
@@ -2359,14 +2717,19 @@ async function toggleSlideVisibility(id, visible) {
       method: "PATCH",
       body: JSON.stringify({ is_active: visible })
     });
-    if (res.ok) setGlobalMessage((visible ? "Activated" : "Deactivated") + " slide #" + id);
-    loadCarouselSlides();
+    if (!res.ok) throw new Error(await apiErrorMessage(res, "update slide visibility"));
+    setGlobalMessage((visible ? "Activated" : "Deactivated") + " slide #" + id);
+    await loadCarouselSlides();
   } catch (err) {
-    setGlobalMessage("Failed to update slide", true);
+    setGlobalMessage(err.message || "Failed to update slide", true);
   }
 }
 
 async function createCarouselSlide() {
+  if ((appearanceSettings.carousel.slides || []).length >= 10) {
+    setGlobalMessage("Maximum of 10 carousel slides allowed.", true);
+    return;
+  }
   const newSlide = {
     sort_order: 0,
     is_active: true,
@@ -2382,22 +2745,21 @@ async function createCarouselSlide() {
       method: "POST",
       body: JSON.stringify(newSlide)
     });
-    if (res.ok) {
-      setGlobalMessage("New slide created");
-      loadCarouselSlides();
-    }
+    if (!res.ok) throw new Error(await apiErrorMessage(res, "create carousel slide"));
+    setGlobalMessage("New slide created");
+    await loadCarouselSlides();
   } catch (err) {
-    setGlobalMessage("Failed to create slide", true);
+    setGlobalMessage(err.message || "Failed to create slide", true);
   }
 }
 
 // Theme rendering
 function loadThemePresets() {
   return [
-    { id: 1, name: "Default Green", active: true },
-    { id: 2, name: "Warm Orange", active: false },
-    { id: 3, name: "Forest Green", active: false },
-    { id: 4, name: "Deep Magenta", active: false }
+    { id: 1, name: "Default Green", description: "ALFA green with deep navy", colors: { "--primary": "#176345", "--accent": "#e8e0df", "--bg-1": "#040a1c", "--bg-2": "#0b2152", "--ink": "#f3f6ff", "--paper": "#fffaf4" } },
+    { id: 2, name: "Warm Orange", description: "Warm brown with soft gold", colors: { "--primary": "#a64b18", "--accent": "#ffc98b", "--bg-1": "#1d130c", "--bg-2": "#4a3220", "--ink": "#fbefdc", "--paper": "#fff8ee" } },
+    { id: 3, name: "Forest Green", description: "Forest green with light accents", colors: { "--primary": "#1a6947", "--accent": "#ffd9b8", "--bg-1": "#052315", "--bg-2": "#0d4030", "--ink": "#eefaf3", "--paper": "#f8fff9" } },
+    { id: 4, name: "Deep Magenta", description: "Deep berry with warm gold", colors: { "--primary": "#9b315b", "--accent": "#f2c46d", "--bg-1": "#26091a", "--bg-2": "#5a1a36", "--ink": "#fff0e6", "--paper": "#fff8f4" } }
   ];
 }
 
@@ -2406,24 +2768,26 @@ function renderThemeCustomizer() {
   if (!container) return;
 
   const presets = loadThemePresets();
+  const selectedPresetId = appearanceSettings.theme?.presetId || 1;
   container.innerHTML = "";
 
   presets.forEach(preset => {
-    const card = document.createElement("div");
-    card.className = "palette-preset-card " + (preset.active ? "active" : "");
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "palette-preset-card " + (preset.id === selectedPresetId ? "active" : "");
     card.dataset.presetId = preset.id;
     card.innerHTML = `
       <div class="preset-colors">
-        <div class="preset-color-swatch" style="background:#176345"></div>
-        <div class="preset-color-swatch" style="background:#e8e0df"></div>
-        <div class="preset-color-swatch" style="background:#040a1c"></div>
-        <div class="preset-color-swatch" style="background:#0b2152"></div>
+        <div class="preset-color-swatch" style="background:${preset.colors["--primary"]}"></div>
+        <div class="preset-color-swatch" style="background:${preset.colors["--accent"]}"></div>
+        <div class="preset-color-swatch" style="background:${preset.colors["--bg-1"]}"></div>
+        <div class="preset-color-swatch" style="background:${preset.colors["--bg-2"]}"></div>
       </div>
       <div class="preset-info">
         <h4>${preset.name}</h4>
-        <span class="muted">Green palette</span>
+        <span class="muted">${preset.description}</span>
       </div>
-      ${preset.active ? '<span class="preset-badge active">ACTIVE</span>' : ''}
+      ${preset.id === selectedPresetId ? '<span class="preset-badge active">ACTIVE</span>' : ''}
     `;
     container.appendChild(card);
   });
@@ -2431,7 +2795,8 @@ function renderThemeCustomizer() {
   const customFields = $("customPaletteFields");
   if (customFields) {
     const primary = appearanceSettings.theme?.custom?.variables?.["--primary"] || "#176345";
-    customFields.innerHTML = Object.entries(getThemeVariables()).map(([name, value]) => `
+    const colorVariables = Object.entries(getThemeVariables()).filter(([, value]) => /^#[0-9a-f]{6}$/i.test(value));
+    customFields.innerHTML = colorVariables.map(([name, value]) => `
       <div class="color-input-group">
         <label>${name}</label>
         <input type="color" value="${value}" data-var="${name}" />
@@ -2476,20 +2841,19 @@ function updateThemeVariable(e) {
   const swatch = e.target.nextElementSibling;
   if (swatch) swatch.textContent = value;
 
-  const root = document.documentElement.style;
-  root.setProperty(varName, value);
+  const vars = appearanceSettings.theme.custom?.variables || {};
+  appearanceSettings.theme.custom = { ...(appearanceSettings.theme.custom || {}), variables: { ...vars, [varName]: value } };
   updateThemePreview();
+  renderLivePreview();
 }
 
 function updateThemePreview() {
-  const preview = $("themeLivePreview");
-  if (preview) {
-    const root = document.documentElement.style;
-    Object.entries(getThemeVariables()).forEach(([name, value]) => {
-      const stored = appearanceSettings.theme?.custom?.variables?.[name] || value;
-      root.setProperty(name, stored);
-    });
-  }
+  const customVars = appearanceSettings.theme?.custom?.variables || {};
+  Object.entries(customVars).forEach(([name, value]) => {
+    if (/^--[a-z0-9-]+$/i.test(name) && typeof value === "string" && CSS.supports("color", value)) {
+      document.documentElement.style.setProperty(name, value);
+    }
+  });
 }
 
 // Header rendering
@@ -2509,6 +2873,10 @@ function renderHeaderEditor() {
 
   $("headerLogoAlt").value = header.navbar?.logoAlt || "ALFA SYSTEMS";
   $("headerSearchPlaceholder").value = header.navbar?.searchPlaceholder || "Search products";
+  renderAnnouncementMessages();
+  const logoPreview = $("headerLogoPreview");
+  const logoUrl = getAppearanceImageUrl(header.navbar?.logoUrl);
+  logoPreview.style.backgroundImage = logoUrl ? "url(" + JSON.stringify(logoUrl) + ")" : "none";
 
   const navIcons = header.navbar?.navIcons || {};
   $("navIconHome").checked = navIcons.home !== false;
@@ -2525,6 +2893,10 @@ function renderTypographyEditor() {
 
   $("typographyDisplayFont").value = typography.displayFont?.family || "Fraunces";
   $("typographyUIFont").value = typography.uiFont?.family || "Inter";
+  $("typographyDisplayFontCustom").hidden = $("typographyDisplayFont").value !== "custom";
+  $("typographyUIFontCustom").hidden = $("typographyUIFont").value !== "custom";
+  $("typographyDisplayFontCustom").querySelector("input").value = typography.displayFont?.customUrl || "";
+  $("typographyUIFontCustom").querySelector("input").value = typography.uiFont?.customUrl || "";
   $("typographyBaseSize").value = typography.scale?.base || "1rem";
   $("typographyRatio").value = typography.scale?.ratio || 1.25;
   $("typographyFluid").checked = typography.scale?.fluid !== false;
@@ -2541,7 +2913,7 @@ function renderTypographyEditor() {
   });
 
   const body = typography.body || {};
-  $("typographyBodySize").value = body.size || "1rem";
+  $("typographyBodySize").value = body.size || "";
   $("typographyBodyLineHeight").value = body.lineHeight || 1.65;
   $("typographyBodyLetterSpacing").value = body.letterSpacing || "0";
 
@@ -2560,6 +2932,7 @@ function renderProductDisplayEditor() {
   $("productCardsPerRowTablet").value = settings.cardsPerRow?.tablet || 2;
   $("productCardsPerRowMobile").value = settings.cardsPerRow?.mobile || 1;
   $("productCardsPerRowWide").value = settings.cardsPerRow?.wide || 4;
+  $("productCount").value = Number(settings.productCount || 0);
 
   $("productImageAspectRatio").value = settings.imageAspectRatio || "1:1";
   $("productCardStyle").value = settings.cardStyle || "paper";
@@ -2584,15 +2957,173 @@ function renderFooterEditor() {
   const brand = footer.brand || {};
 
   $("footerLogoAlt").value = brand.logoAlt || "ALFA SYSTEMS";
-  $("footerTagline").value = brand.tagline || "";
+  $("footerTagline").value = brand.tagline || "Weighing solutions and professional service support from Palikkunnu, Thrissur.";
   $("footerCopyright").value = footer.copyright || "© ALFA SYSTEMS";
-  $("footerDisclaimer").value = footer.disclaimer || "";
+  $("footerDisclaimer").value = footer.disclaimer || "Product delivery details are confirmed based on product and location.";
+  $("footerEnabled").checked = footer.enabled !== false;
+  $("footerPhone").value = footer.contact?.phone || "+919846500877";
+  $("footerEmail").value = footer.contact?.email || "kunjalanali35@gmail.com";
+  $("footerAddress").value = footer.contact?.address || "Palikkunnu, P.O. Pady, Kodaly, Thrissur, Kerala";
+  const logoPreview = $("footerLogoPreview");
+  const logoUrl = getAppearanceImageUrl(brand.logoUrl);
+  logoPreview.style.backgroundImage = logoUrl ? "url(" + JSON.stringify(logoUrl) + ")" : "none";
 
   $("footerBgColor").value = footer.styles?.backgroundColor || "#040a1c";
   $("footerTextColor").value = footer.styles?.textColor || "#f3f6ff";
   $("footerLinkColor").value = footer.styles?.linkColor || "#e8e0df";
   $("footerLinkHoverColor").value = footer.styles?.linkHoverColor || "#ffffff";
-  $("footerBorderColor").value = footer.styles?.borderColor || "rgba(255,255,255,0.14)";
+  $("footerBorderColor").value = /^#[0-9a-f]{6}$/i.test(footer.styles?.borderColor || "") ? footer.styles.borderColor : "#ffffff";
+  const columns = $("footerColumns");
+  columns.replaceChildren();
+  const defaultColumns = [
+    { title: "Explore", links: [{ text: "Products", url: "products.html" }, { text: "Services", url: "services.html" }, { text: "Orders", url: "orders.html" }, { text: "About ALFA", url: "about.html" }] },
+    { title: "Contact", links: [{ text: "Contact ALFA SYSTEMS", url: "contact.html" }] },
+    { title: "Visit / write", links: [{ text: "Contact ALFA SYSTEMS", url: "contact.html" }] }
+  ];
+  (Array.isArray(footer.columns) ? footer.columns : defaultColumns).forEach((column, index) => {
+    columns.appendChild(createFooterColumnEditor(column, index));
+  });
+  const socials = $("footerSocialIcons");
+  socials.replaceChildren();
+  (Array.isArray(footer.socialLinks) ? footer.socialLinks : []).forEach(item => {
+    socials.appendChild(createSocialLinkEditor(item));
+  });
+}
+
+function createFooterLinkEditor(link) {
+  const row = document.createElement("div");
+  row.className = "column-link-row";
+  const text = document.createElement("input");
+  text.type = "text";
+  text.placeholder = "Link text";
+  text.value = link.text || "";
+  text.dataset.footerLinkText = "true";
+  const url = document.createElement("input");
+  url.type = "url";
+  url.placeholder = "Link URL";
+  url.value = link.url || "";
+  url.dataset.footerLinkUrl = "true";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "button button-secondary";
+  remove.textContent = "Remove";
+  remove.dataset.removeFooterLink = "true";
+  row.append(text, url, remove);
+  return row;
+}
+
+function createFooterColumnEditor(column, index) {
+  const panel = document.createElement("div");
+  panel.className = "footer-column-editor";
+  const heading = document.createElement("div");
+  heading.className = "column-link-row";
+  const title = document.createElement("input");
+  title.type = "text";
+  title.placeholder = "Column heading";
+  title.value = column.title || "";
+  title.dataset.footerColumnTitle = "true";
+  const addLink = document.createElement("button");
+  addLink.type = "button";
+  addLink.className = "button button-secondary";
+  addLink.textContent = "Add link";
+  addLink.dataset.addFooterLink = String(index);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "button button-secondary";
+  remove.textContent = "Remove column";
+  remove.dataset.removeFooterColumn = "true";
+  heading.append(title, addLink, remove);
+  const links = document.createElement("div");
+  links.className = "column-links-list";
+  (Array.isArray(column.links) ? column.links : []).forEach(link => links.appendChild(createFooterLinkEditor(link)));
+  panel.append(heading, links);
+  return panel;
+}
+
+function createSocialLinkEditor(item) {
+  const row = document.createElement("div");
+  row.className = "social-icon-row";
+  const platform = document.createElement("select");
+  platform.dataset.socialPlatform = "true";
+  ["Instagram", "Facebook", "YouTube", "WhatsApp", "LinkedIn", "Other"].forEach(name => {
+    const option = document.createElement("option");
+    option.value = name.toLowerCase();
+    option.textContent = name;
+    platform.appendChild(option);
+  });
+  platform.value = item.platform || "instagram";
+  const url = document.createElement("input");
+  url.type = "url";
+  url.placeholder = "https://...";
+  url.value = item.url || "";
+  url.dataset.socialUrl = "true";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "button button-secondary";
+  remove.textContent = "Remove";
+  remove.dataset.removeSocialLink = "true";
+  row.append(platform, url, remove);
+  return row;
+}
+
+async function uploadImageToCloudinary(file) {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Choose an image file.");
+  }
+  const cloudName = localStorage.getItem(CLOUD_NAME_KEY) || CLOUD_NAME_DEFAULT;
+  const preset = localStorage.getItem(UPLOAD_PRESET_KEY) || UPLOAD_PRESET_DEFAULT;
+  const data = new FormData();
+  data.append("file", file);
+  data.append("upload_preset", preset);
+  const response = await fetch("https://api.cloudinary.com/v1_1/" + encodeURIComponent(cloudName) + "/image/upload", {
+    method: "POST",
+    body: data
+  });
+  const result = await response.json();
+  if (!response.ok || !result.secure_url) {
+    throw new Error(result.error?.message || "Image upload failed (HTTP " + response.status + ").");
+  }
+  return result.secure_url;
+}
+
+async function uploadAppearanceLogo(event, section) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  event.target.value = "";
+  try {
+    const url = await uploadImageToCloudinary(file);
+    if (section === "header") {
+      appearanceSettings.header.navbar = { ...(appearanceSettings.header.navbar || {}), logoUrl: url };
+      $("headerLogoPreview").style.backgroundImage = "url(" + JSON.stringify(url) + ")";
+    } else {
+      appearanceSettings.footer.brand = { ...(appearanceSettings.footer.brand || {}), logoUrl: url };
+      $("footerLogoPreview").style.backgroundImage = "url(" + JSON.stringify(url) + ")";
+    }
+    renderLivePreview();
+    setGlobalMessage("Logo uploaded. Save the draft to keep this change.");
+  } catch (error) {
+    setGlobalMessage(error.message || "Logo upload failed.", true);
+  }
+}
+
+async function uploadCarouselSlideImage(event, slideId) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  event.target.value = "";
+  try {
+    const url = await uploadImageToCloudinary(file);
+    const slide = appearanceSettings.carousel.slides.find(item => Number(item.id) === slideId);
+    if (!slide) throw new Error("Carousel slide no longer exists.");
+    const response = await adminFetch("/api/admin/appearance/carousel/slides/" + slideId, {
+      method: "PATCH",
+      body: JSON.stringify({ image_url: url, image_alt: slide.image_alt || slide.title || "Carousel slide" })
+    });
+    if (!response.ok) throw new Error(await apiErrorMessage(response, "save carousel image"));
+    setGlobalMessage("Slide image uploaded. Save the draft to publish it.");
+    await loadCarouselSlides();
+  } catch (error) {
+    setGlobalMessage(error.message || "Carousel image upload failed.", true);
+  }
 }
 
 // Live preview rendering
@@ -2606,35 +3137,165 @@ function renderLivePreview() {
     statusEl.className = "preview-status " + mode;
   }
 
-  if (mode === "draft") {
-    injectPreviewStyles();
+  if (previewFrame?.contentWindow) {
+    if (window.location.origin === "null") return;
+    const targetOrigin = window.location.origin;
+    const previewSettings = mode === "draft"
+      ? {
+          landing: appearanceSettings.landing,
+          carousel: appearanceSettings.carousel,
+          header: appearanceSettings.header,
+          theme: appearanceSettings.theme,
+          typography: appearanceSettings.typography,
+          productDisplay: appearanceSettings.productDisplay,
+          footer: appearanceSettings.footer
+        }
+      : appearanceSettings.publishedPreview || {};
+    previewFrame.contentWindow.postMessage({
+      type: "ALFA_APPEARANCE_PREVIEW",
+      mode,
+      settings: previewSettings
+    }, targetOrigin);
   }
 }
 
-function injectPreviewStyles() {
-  const theme = appearanceSettings.theme || {};
-  const customVars = theme.custom?.variables || getThemeVariables();
+async function loadPublishedAppearancePreview() {
+  const sections = ["landing", "carousel", "header", "theme", "typography", "product-display", "footer"];
+  const entries = await Promise.all(sections.map(async section => {
+    const response = await fetch(API_URL + "/api/appearance/" + section);
+    if (!response.ok) throw new Error("Could not load published " + section + " settings (HTTP " + response.status + ").");
+    const key = section === "product-display" ? "productDisplay" : section;
+    return [key, await response.json()];
+  }));
+  appearanceSettings.publishedPreview = Object.fromEntries(entries);
+  renderLivePreview();
+}
 
-  let styleEl = document.getElementById("__claude_preview_styles__");
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = "__claude_preview_styles__";
-    document.head.appendChild(styleEl);
-  }
-
-  const cssVars = Object.entries(customVars || {}).map(([k, v]) => `${k}: ${v};`).join("\n");
-  styleEl.textContent = `:root {\n${cssVars}\n}`;
+function refreshAppearancePreviewFromEditor(target) {
+  const module = target.closest(".sub-view");
+  if (!module) return;
+  const id = module.id;
+  if (id === "appearance-landingView") collectLandingEditor();
+  else if (id === "appearance-headerView") collectHeaderEditor();
+  else if (id === "appearance-themeView") collectThemeEditor();
+  else if (id === "appearance-typographyView") collectTypographyEditor();
+  else if (id === "appearance-product-displayView") collectProductDisplayEditor();
+  else if (id === "appearance-footerView") collectFooterEditor();
+  renderLivePreview();
 }
 
 // Add appearance event handlers after the existing event handlers
 async function initAppearanceView() {
+  $("appearanceView")?.addEventListener("click", event => {
+    const card = event.target.closest(".appearance-module-card[data-view]");
+    if (card) switchView(card.dataset.view);
+  });
+  $("previewFrame")?.addEventListener("load", renderLivePreview);
+  document.addEventListener("input", event => refreshAppearancePreviewFromEditor(event.target));
+  document.addEventListener("change", event => refreshAppearancePreviewFromEditor(event.target));
+  ["typographyDisplayFont", "typographyUIFont"].forEach(id => {
+    $(id)?.addEventListener("change", () => {
+      const targetId = id === "typographyDisplayFont" ? "typographyDisplayFontCustom" : "typographyUIFontCustom";
+      $(targetId).hidden = $(id).value !== "custom";
+    });
+  });
+
+  $("landingSectionOrder")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-order-move]");
+    if (!button) return;
+    const item = button.closest("li");
+    const neighbor = Number(button.dataset.orderMove) < 0 ? item.previousElementSibling : item.nextElementSibling;
+    if (!neighbor) return;
+    if (Number(button.dataset.orderMove) < 0) item.parentElement.insertBefore(item, neighbor);
+    else item.parentElement.insertBefore(neighbor, item);
+    collectLandingEditor();
+    renderLivePreview();
+  });
+
+  $("addAnnouncement")?.addEventListener("click", () => {
+    collectHeaderEditor();
+    appearanceSettings.header.announcement.messages.push({ text: "", url: "" });
+    renderAnnouncementMessages();
+  });
+  $("announcementMessages")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-remove-announcement]");
+    if (!button) return;
+    collectHeaderEditor();
+    appearanceSettings.header.announcement.messages.splice(Number(button.dataset.removeAnnouncement), 1);
+    renderAnnouncementMessages();
+    renderLivePreview();
+  });
+
+  $("addFooterColumn")?.addEventListener("click", () => {
+    collectFooterEditor();
+    appearanceSettings.footer.columns.push({ title: "", links: [] });
+    renderFooterEditor();
+  });
+  $("footerColumns")?.addEventListener("click", event => {
+    const addLink = event.target.closest("[data-add-footer-link]");
+    const removeLink = event.target.closest("[data-remove-footer-link]");
+    const removeColumn = event.target.closest("[data-remove-footer-column]");
+    if (!addLink && !removeLink && !removeColumn) return;
+    collectFooterEditor();
+    if (addLink) appearanceSettings.footer.columns[Number(addLink.dataset.addFooterLink)].links.push({ text: "", url: "" });
+    if (removeColumn) {
+      const index = Array.from($("footerColumns").children).indexOf(removeColumn.closest(".footer-column-editor"));
+      appearanceSettings.footer.columns.splice(index, 1);
+    }
+    if (removeLink) {
+      const row = removeLink.closest(".column-link-row");
+      const index = Array.from(row.parentElement.children).indexOf(row);
+      const columnIndex = Array.from($("footerColumns").children).indexOf(row.closest(".footer-column-editor"));
+      appearanceSettings.footer.columns[columnIndex].links.splice(index, 1);
+    }
+    renderFooterEditor();
+    renderLivePreview();
+  });
+  $("addSocialIcon")?.addEventListener("click", () => {
+    collectFooterEditor();
+    appearanceSettings.footer.socialLinks.push({ platform: "instagram", url: "" });
+    renderFooterEditor();
+  });
+  $("footerSocialIcons")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-remove-social-link]");
+    if (!button) return;
+    const index = Array.from($("footerSocialIcons").children).indexOf(button.closest(".social-icon-row"));
+    collectFooterEditor();
+    appearanceSettings.footer.socialLinks.splice(index, 1);
+    renderFooterEditor();
+    renderLivePreview();
+  });
+
+  $("headerLogoUploadBtn")?.addEventListener("click", () => $("headerLogoUpload").click());
+  $("footerLogoUploadBtn")?.addEventListener("click", () => $("footerLogoUpload").click());
+  $("headerLogoUpload")?.addEventListener("change", event => uploadAppearanceLogo(event, "header"));
+  $("footerLogoUpload")?.addEventListener("change", event => uploadAppearanceLogo(event, "footer"));
+
+  $("landingSaveDraft")?.addEventListener("click", async () => {
+    const saved = await saveAppearanceDraft("landing", collectLandingEditor());
+    if (saved) setGlobalMessage("Draft saved");
+  });
+  $("landingPublish")?.addEventListener("click", async () => {
+    collectLandingEditor();
+    const published = await publishAppearance("landing");
+    if (published) setGlobalMessage("Published");
+  });
+  $("landingHistory")?.addEventListener("click", async () => {
+    const history = await loadAppearanceHistory("landing");
+    if (history) {
+      const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
+      alert("Version " + history.latestVersion + "\n" + items);
+    }
+  });
+
   // Carousel event handlers
   $("carouselAddSlide")?.addEventListener("click", createCarouselSlide);
   $("carouselSaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("carousel", appearanceSettings.carousel);
+    const saved = await saveAppearanceDraft("carousel", { slides: appearanceSettings.carousel.slides });
     if (saved) setGlobalMessage("Draft saved");
   });
   $("carouselPublish")?.addEventListener("click", async () => {
+    appearanceSettings.carousel.settings = { slides: appearanceSettings.carousel.slides };
     const published = await publishAppearance("carousel");
     if (published) setGlobalMessage("Published");
   });
@@ -2648,10 +3309,11 @@ async function initAppearanceView() {
 
   // Header event handlers
   $("headerSaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("header", appearanceSettings.header);
+    const saved = await saveAppearanceDraft("header", collectHeaderEditor());
     if (saved) setGlobalMessage("Draft saved");
   });
   $("headerPublish")?.addEventListener("click", async () => {
+    collectHeaderEditor();
     const published = await publishAppearance("header");
     if (published) setGlobalMessage("Published");
   });
@@ -2665,10 +3327,11 @@ async function initAppearanceView() {
 
   // Theme event handlers
   $("themeSaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("theme", appearanceSettings.theme);
+    const saved = await saveAppearanceDraft("theme", collectThemeEditor());
     if (saved) setGlobalMessage("Draft saved");
   });
   $("themePublish")?.addEventListener("click", async () => {
+    collectThemeEditor();
     const published = await publishAppearance("theme");
     if (published) setGlobalMessage("Published");
   });
@@ -2692,10 +3355,11 @@ async function initAppearanceView() {
 
   // Typography event handlers
   $("typographySaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("typography", appearanceSettings.typography);
+    const saved = await saveAppearanceDraft("typography", collectTypographyEditor());
     if (saved) setGlobalMessage("Draft saved");
   });
   $("typographyPublish")?.addEventListener("click", async () => {
+    collectTypographyEditor();
     const published = await publishAppearance("typography");
     if (published) setGlobalMessage("Published");
   });
@@ -2709,15 +3373,16 @@ async function initAppearanceView() {
 
   // Product display event handlers
   $("productDisplaySaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("productDisplay", appearanceSettings.productDisplay);
+    const saved = await saveAppearanceDraft("product-display", collectProductDisplayEditor());
     if (saved) setGlobalMessage("Draft saved");
   });
   $("productDisplayPublish")?.addEventListener("click", async () => {
-    const published = await publishAppearance("productDisplay");
+    collectProductDisplayEditor();
+    const published = await publishAppearance("product-display");
     if (published) setGlobalMessage("Published");
   });
   $("productDisplayHistory")?.addEventListener("click", async () => {
-    const history = await loadAppearanceHistory("productDisplay");
+    const history = await loadAppearanceHistory("product-display");
     if (history) {
       const items = history.history.map(h => "- v" + h.version + (h.description ? ": " + h.description : "")).join("\n");
       alert("Version " + history.latestVersion + "\n" + items);
@@ -2726,10 +3391,11 @@ async function initAppearanceView() {
 
   // Footer event handlers
   $("footerSaveDraft")?.addEventListener("click", async () => {
-    const saved = await saveAppearanceDraft("footer", appearanceSettings.footer);
+    const saved = await saveAppearanceDraft("footer", collectFooterEditor());
     if (saved) setGlobalMessage("Draft saved");
   });
   $("footerPublish")?.addEventListener("click", async () => {
+    collectFooterEditor();
     const published = await publishAppearance("footer");
     if (published) setGlobalMessage("Published");
   });
@@ -2744,9 +3410,15 @@ async function initAppearanceView() {
   // Preview event handlers
   $("previewToggleDraft")?.addEventListener("click", async () => {
     const mode = appearanceSettings.preview?.mode === "draft" ? "published" : "draft";
+    if (mode === "published") {
+      try {
+        await loadPublishedAppearancePreview();
+      } catch (error) {
+        setGlobalMessage(error.message || "Could not load published preview settings.", true);
+        return;
+      }
+    }
     appearanceSettings.preview.mode = mode;
-    $("previewStatus").textContent = mode === "draft" ? "Draft" : "Published";
-    $("previewStatus").className = "preview-status " + mode;
     renderLivePreview();
   });
   $("previewReload")?.addEventListener("click", () => {
@@ -2768,14 +3440,19 @@ async function initAppearanceView() {
     }
   });
 
-  // Preset selection
-  document.querySelectorAll(".palette-preset-card").forEach(card => {
-    card?.addEventListener("click", async () => {
-      document.querySelectorAll(".palette-preset-card").forEach(c => c.classList.remove("active"));
-      card.classList.add("active");
-      const presetId = parseInt(card.dataset.presetId);
-      setGlobalMessage("Preset selected");
-    });
+  $("themePresets")?.addEventListener("click", event => {
+    const card = event.target.closest(".palette-preset-card");
+    if (!card) return;
+    const preset = loadThemePresets().find(item => item.id === Number(card.dataset.presetId));
+    if (!preset) return;
+    appearanceSettings.theme = {
+      ...(appearanceSettings.theme || {}),
+      presetId: preset.id,
+      custom: { ...(appearanceSettings.theme?.custom || {}), variables: { ...getThemeVariables(), ...preset.colors } }
+    };
+    renderThemeCustomizer();
+    renderLivePreview();
+    setGlobalMessage(preset.name + " preset selected");
   });
 }
 
