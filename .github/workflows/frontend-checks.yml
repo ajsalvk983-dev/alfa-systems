@@ -1,17 +1,30 @@
-name: Frontend checkout checks
+name: Frontend quality checks
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  syntax:
+  static-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check checkout.js
+      - name: Parse root JavaScript files
+        run: |
+          for file in *.js; do
+            node --check "$file"
+          done
+      - name: Confirm core static pages exist
+        run: |
+          test -f index.html || test -f alfa.html
+          test -f admin.html
+          test -f checkout.html
