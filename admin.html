@@ -45,6 +45,7 @@
           <button id="logoutBtn" class="logout-button" type="button">Log out</button>
         </div>
         <nav class="sidebar-subnav appearance-subnav" hidden>
+          <a class="subnav-link" href="#appearance-landing" data-view="appearance-landing"><span aria-hidden="true">🏠</span> Landing Page</a>
           <a class="subnav-link active" href="#appearance-carousel" data-view="appearance-carousel"><span aria-hidden="true">🎞</span> Homepage Carousel</a>
           <a class="subnav-link" href="#appearance-header" data-view="appearance-header"><span aria-hidden="true">📢</span> Header & Announcement</a>
           <a class="subnav-link" href="#appearance-theme" data-view="appearance-theme"><span aria-hidden="true">🎨</span> Theme & Colours</a>
@@ -329,9 +330,14 @@
         <!-- Website Appearance Studio Views -->
         <section id="appearanceView" class="page-view" hidden>
           <div class="welcome-row">
-            <div><h2>Website Appearance Studio</h2><p class="muted">Customize your storefront's visual design and content across 7 modules.</p></div>
+            <div><h2>Website Appearance Studio</h2><p class="muted">Customize storefront content and visual design with live draft preview and publishing.</p></div>
           </div>
           <div class="appearance-module-grid">
+            <article class="appearance-module-card" data-view="appearance-landing">
+              <div class="module-icon">🏠</div>
+              <h3>Landing Page</h3>
+              <p class="muted">Manage hero, about content, homepage sections, and ordering</p>
+            </article>
             <article class="appearance-module-card" data-view="appearance-carousel">
               <div class="module-icon">🎞</div>
               <h3>Homepage Carousel</h3>
@@ -370,6 +376,50 @@
           </div>
         </section>
 
+        <section id="appearance-landingView" class="page-view sub-view" hidden>
+          <div class="appearance-toolbar">
+            <div class="toolbar-title">
+              <h2>Landing Page</h2>
+              <p class="muted">Update homepage content and manage section visibility</p>
+            </div>
+            <div class="toolbar-actions">
+              <div class="draft-publish-toolbar">
+                <button id="landingSaveDraft" class="button button-secondary" type="button">Save Draft</button>
+                <button id="landingPublish" class="button button-primary" type="button">Publish</button>
+                <button id="landingHistory" class="button button-secondary" type="button">History</button>
+              </div>
+            </div>
+          </div>
+          <div class="appearance-editor-grid">
+            <section class="editor-panel">
+              <h3>Hero Section</h3>
+              <div class="form-field"><label>Eyebrow</label><input id="landingHeroEyebrow" type="text" /></div>
+              <div class="form-field"><label>Main Heading</label><input id="landingHeroHeading" type="text" /></div>
+              <div class="form-field"><label>Description</label><textarea id="landingHeroDescription" rows="3"></textarea></div>
+              <div class="form-field"><label>Primary Button Text</label><input id="landingHeroCtaText" type="text" /></div>
+              <div class="form-field"><label>Primary Button URL</label><input id="landingHeroCtaUrl" type="text" /></div>
+            </section>
+            <section class="editor-panel">
+              <h3>About Section</h3>
+              <div class="form-field"><label>Heading</label><input id="landingAboutHeading" type="text" /></div>
+              <div class="form-field"><label>Description</label><textarea id="landingAboutDescription" rows="4"></textarea></div>
+              <div class="form-field"><label>Button Text</label><input id="landingAboutCtaText" type="text" /></div>
+              <div class="form-field"><label>Button URL</label><input id="landingAboutCtaUrl" type="text" /></div>
+            </section>
+            <section class="editor-panel">
+              <h3>Homepage Sections</h3>
+              <label class="toggle toggle-block"><input id="landingShowProducts" type="checkbox" checked /> Show Featured Products</label>
+              <label class="toggle toggle-block"><input id="landingShowTrust" type="checkbox" checked /> Show Trust Row</label>
+              <label class="toggle toggle-block"><input id="landingShowCategories" type="checkbox" checked /> Show Categories</label>
+              <label class="toggle toggle-block"><input id="landingShowServices" type="checkbox" checked /> Show Services</label>
+              <label class="toggle toggle-block"><input id="landingShowAbout" type="checkbox" checked /> Show About Section</label>
+              <div class="form-field"><label>Featured Product Count</label><input id="landingFeaturedCount" type="number" min="0" max="20" value="0" /></div>
+              <h4>Section Order</h4>
+              <ol id="landingSectionOrder" class="landing-section-order"></ol>
+            </section>
+          </div>
+        </section>
+
         <section id="appearance-carouselView" class="page-view sub-view" hidden>
           <div class="appearance-toolbar">
             <div class="toolbar-title">
@@ -386,6 +436,7 @@
             </div>
           </div>
           <div id="carouselSlidesList" class="sortable-slides-list" aria-label="Carousel slides"></div>
+          <section id="carouselSlideEditor" class="editor-panel" hidden></section>
           <p id="carouselEmptyState" class="empty-state" hidden><span>🎞</span><h3>No slides yet</h3><p>Add your first carousel slide to get started.</p></p>
         </section>
 
@@ -446,6 +497,10 @@
               <label class="toggle toggle-block"><input id="announcementEnabled" type="checkbox" /> Enable Announcement Bar</label>
               <div id="announcementMessages" class="announcement-messages-list"></div>
               <button id="addAnnouncement" class="button button-secondary" type="button">＋ Add Message</button>
+              <div class="color-fields-grid">
+                <div class="color-input-group"><label>Background</label><input id="announcementBgColor" type="color" value="#176345" /></div>
+                <div class="color-input-group"><label>Text</label><input id="announcementTextColor" type="color" value="#ffffff" /></div>
+              </div>
             </section>
           </div>
         </section>
@@ -578,6 +633,7 @@
               <div class="form-field"><label>Cards per Row (Tablet)</label><input id="productCardsPerRowTablet" type="number" min="1" max="3" value="2" /></div>
               <div class="form-field"><label>Cards per Row (Mobile)</label><input id="productCardsPerRowMobile" type="number" min="1" max="2" value="1" /></div>
               <div class="form-field"><label>Cards per Row (Wide)</label><input id="productCardsPerRowWide" type="number" min="3" max="6" value="4" /></div>
+              <div class="form-field"><label>Product Count (0 = all)</label><input id="productCount" type="number" min="0" max="100" value="0" /></div>
             </section>
             <section class="editor-panel">
               <h3>Image & Card Style</h3>
@@ -641,6 +697,7 @@
               </div>
               <div class="form-field"><label>Logo Alt Text</label><input id="footerLogoAlt" type="text" placeholder="ALFA SYSTEMS" /></div>
               <div class="form-field"><label>Tagline</label><textarea id="footerTagline" rows="2" placeholder="Weighing solutions and professional service support..."></textarea></div>
+              <label class="toggle toggle-block"><input id="footerEnabled" type="checkbox" checked /> Show Footer</label>
             </section>
             <section class="editor-panel">
               <h3>Footer Columns</h3>
@@ -654,6 +711,9 @@
             </section>
             <section class="editor-panel">
               <h3>Bottom Bar</h3>
+              <div class="form-field"><label>Contact Phone</label><input id="footerPhone" type="tel" /></div>
+              <div class="form-field"><label>Contact Email</label><input id="footerEmail" type="email" /></div>
+              <div class="form-field"><label>Contact Address</label><textarea id="footerAddress" rows="2"></textarea></div>
               <div class="form-field"><label>Copyright Text</label><input id="footerCopyright" type="text" placeholder="© ALFA SYSTEMS" /></div>
               <div class="form-field"><label>Delivery Disclaimer</label><textarea id="footerDisclaimer" rows="2" placeholder="Product delivery details are confirmed based on product and location."></textarea></div>
             </section>

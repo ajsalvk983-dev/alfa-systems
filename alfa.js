@@ -887,6 +887,7 @@ function renderProductGrid() {
   visibleProducts.forEach(function (product) {
     grid.appendChild(createProductCard(product));
   });
+  applyAppearanceCardSettings();
 }
 
 function setupStickyNav() {
@@ -901,16 +902,16 @@ function setupStickyNav() {
 
 function setupCarouselSwipe() {
   const carousel = document.querySelector(".alfa-carousel");
-  if (!carousel) return;
-  const slides = Array.from(carousel.querySelectorAll(".carousel-item"));
-  const indicators = Array.from(carousel.querySelectorAll("[data-slide-to]"));
+  if (!carousel || carousel.dataset.appearanceControlsBound === "true") return;
+  carousel.dataset.appearanceControlsBound = "true";
   const heroZone = document.querySelector(".hero-zone");
-  if (!slides.length) return;
-  let activeIndex = Math.max(0, slides.findIndex(function (slide) { return slide.classList.contains("active"); }));
+  let activeIndex = Math.max(0, Array.from(carousel.querySelectorAll(".carousel-item")).findIndex(slide => slide.classList.contains("active")));
   let autoplayTimer = null;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function updatePalette(index) {
+    const slides = Array.from(carousel.querySelectorAll(".carousel-item"));
+    if (!slides.length) return;
     const slide = slides[index].querySelector(".alfa-slide");
     if (!slide) return;
     const colors = window.getComputedStyle(slide);
@@ -928,6 +929,9 @@ function setupCarouselSwipe() {
   }
 
   function showSlide(index) {
+    const slides = Array.from(carousel.querySelectorAll(".carousel-item"));
+    const indicators = Array.from(carousel.querySelectorAll("[data-slide-to]"));
+    if (!slides.length) return;
     activeIndex = (index + slides.length) % slides.length;
     slides.forEach(function (slide, position) {
       const active = position === activeIndex;
@@ -951,31 +955,28 @@ function setupCarouselSwipe() {
 
   function startAutoplay() {
     stopAutoplay();
-    if (reducedMotion || document.hidden || slides.length < 2) return;
+    if (reducedMotion || document.hidden || carousel.querySelectorAll(".carousel-item").length < 2) return;
     autoplayTimer = setInterval(function () { showSlide(activeIndex + 1); }, 5500);
   }
 
-  carousel.querySelectorAll("[data-slide]").forEach(function (control) {
-    control.addEventListener("click", function (event) {
+  carousel.addEventListener("click", function (event) {
+    const control = event.target.closest("[data-slide], [data-slide-to]");
+    if (!control || !carousel.contains(control)) return;
+    if (control.hasAttribute("data-slide")) {
       event.preventDefault();
       showSlide(activeIndex + (control.dataset.slide === "next" ? 1 : -1));
       startAutoplay();
-    });
+      return;
+    }
+    showSlide(Number(control.dataset.slideTo));
+    startAutoplay();
   });
-  indicators.forEach(function (indicator, index) {
-    indicator.setAttribute("role", "button");
-    indicator.setAttribute("tabindex", "0");
-    indicator.addEventListener("click", function () {
-      showSlide(index);
-      startAutoplay();
-    });
-    indicator.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        showSlide(index);
-        startAutoplay();
-      }
-    });
+  carousel.addEventListener("keydown", function (event) {
+    const indicator = event.target.closest("[data-slide-to]");
+    if (!indicator || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    showSlide(Number(indicator.dataset.slideTo));
+    startAutoplay();
   });
 
   showSlide(activeIndex);
@@ -1008,6 +1009,484 @@ function setupCarouselSwipe() {
   }, { passive: true });
 }
 
+let storefrontAppearance = { productDisplay: null };
+let appearanceProductResizeBound = false;
+
+function safeAppearanceUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value, window.location.href);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function setAppearanceColor(element, property, value) {
+  if (typeof value === "string" && CSS.supports("color", value)) element.style[property] = value;
+}
+
+function applyAppearanceCardSettings() {
+  const settings = storefrontAppearance.productDisplay;
+  const grid = document.getElementById("productGrid");
+  if (!settings || !grid) return;
+  if (!appearanceProductResizeBound) {
+    window.addEventListener("resize", applyAppearanceCardSettings, { passive: true });
+    appearanceProductResizeBound = true;
+  }
+  const show = settings.show || {};
+  grid.classList.toggle("product-layout-list", settings.layout === "list");
+  const sizes = settings.cardsPerRow || {};
+  const width = window.innerWidth;
+  const key = width <= 480 ? "mobile" : width <= 768 ? "tablet" : width <= 1200 ? "desktop" : "wide";
+  const fallback = key === "mobile" ? 1 : key === "tablet" ? 2 : key === "wide" ? 4 : 3;
+  const columns = Math.max(1, Math.min(6, Number(sizes[key]) || fallback));
+  grid.style.gridTemplateColumns = settings.layout === "list" ? "1fr" : "repeat(" + columns + ", minmax(0, 1fr))";
+  grid.style.gap = settings.density === "compact" ? "12px" : settings.density === "spacious" ? "28px" : "";
+  grid.querySelectorAll(".alfa-card-home").forEach(card => {
+    card.classList.toggle("appearance-card-minimal", settings.cardStyle === "minimal");
+    card.classList.toggle("appearance-card-bordered", settings.cardStyle === "bordered");
+    card.classList.toggle("appearance-hover-lift", settings.hoverEffect === "lift");
+    card.classList.toggle("appearance-hover-zoom", settings.hoverEffect === "zoom");
+    card.classList.toggle("appearance-hover-none", settings.hoverEffect === "none");
+    const imageWrap = card.querySelector(".card-img-wrap");
+    if (imageWrap) {
+      const ratio = settings.imageAspectRatio || "1:1";
+      imageWrap.style.aspectRatio = ratio === "auto" ? "" : ratio.replace(":", " / ");
+    }
+    const price = card.querySelector(".card-price-block");
+    const wishlist = card.querySelector(".card-wishlist");
+    if (price) price.hidden = show.price === false;
+    if (wishlist) wishlist.hidden = show.wishlist === false;
+    card.querySelectorAll(".card-old-price").forEach(node => { node.hidden = show.oldPrice === false; });
+    card.querySelectorAll(".card-discount, .card-off-text").forEach(node => { node.hidden = show.badge === false; });
+    const askPrice = card.querySelector(".card-price-ask");
+    if (askPrice && settings.askPriceText) askPrice.textContent = settings.askPriceText;
+  });
+}
+
+function applyAppearanceSettings(settings) {
+  if (!settings || typeof settings !== "object") return;
+  Object.entries(settings.theme?.custom?.variables || {}).forEach(([name, value]) => {
+    if (/^--[a-z0-9-]+$/i.test(name) && typeof value === "string") {
+      document.documentElement.style.setProperty(name, value);
+    }
+  });
+
+  const typography = settings.typography;
+  if (typography) {
+    const family = value => typeof value === "string" && /^[a-z0-9 ,'-]+$/i.test(value) ? '"' + value.replace(/"/g, "") + '"' : "";
+    const loadFont = (key, font, fallback) => {
+      if (font?.family !== "custom") {
+        document.getElementById("alfa-font-" + key)?.remove();
+        return family(font?.family) || fallback;
+      }
+      try {
+        const url = new URL(font.customUrl);
+        if (url.origin !== "https://fonts.googleapis.com" || !/^\/css2?$/.test(url.pathname)) return fallback;
+        let link = document.getElementById("alfa-font-" + key);
+        if (!link) {
+          link = document.createElement("link");
+          link.id = "alfa-font-" + key;
+          link.rel = "stylesheet";
+          document.head.appendChild(link);
+        }
+        link.href = url.href;
+        return family((url.searchParams.get("family") || "").split(":")[0].replace(/\+/g, " ")) || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const display = loadFont("display", typography.displayFont, "Fraunces");
+    const ui = loadFont("ui", typography.uiFont, "Inter");
+    if (display) document.documentElement.style.setProperty("--font-display", display + ", Georgia, serif");
+    if (ui) document.documentElement.style.setProperty("--font-ui", ui + ", Arial, sans-serif");
+    const setFontSize = (element, value) => {
+      if (typeof value === "string" && CSS.supports("font-size", value)) element.style.fontSize = value;
+    };
+    const scale = typography.scale || {};
+    const base = typeof scale.base === "string" && CSS.supports("font-size", scale.base) ? scale.base : "";
+    const ratio = Number(scale.ratio);
+    const fluidClamp = (value, factor) => {
+      if (!scale.fluid) return "";
+      const minimum = String(scale.clampMin || "0.875rem").match(/^([0-9]*\.?[0-9]+)(rem|em|px)$/);
+      const maximum = String(scale.clampMax || "1.25rem").match(/^([0-9]*\.?[0-9]+)(rem|em|px)$/);
+      if (!minimum || !maximum || minimum[2] !== maximum[2] || Number(minimum[1]) >= Number(maximum[1])) return "";
+      const min = (Number(minimum[1]) * factor).toFixed(3) + minimum[2];
+      const max = (Number(maximum[1]) * factor).toFixed(3) + maximum[2];
+      const clamp = "clamp(" + min + ", calc(" + value + " + 1vw), " + max + ")";
+      return CSS.supports("font-size", clamp) ? clamp : "";
+    };
+    ["h1", "h2", "h3"].forEach(tag => {
+      const style = typography.headings?.[tag];
+      const exponent = tag === "h1" ? 3 : tag === "h2" ? 2 : 1;
+      const parsedBase = base.match(/^([0-9]*\.?[0-9]+)(rem|em|px)$/);
+      let scaledSize = "";
+      if (parsedBase && Number.isFinite(ratio) && ratio >= 1.1 && ratio <= 2) {
+        const middle = (Number(parsedBase[1]) * Math.pow(ratio, exponent)).toFixed(3) + parsedBase[2];
+        scaledSize = fluidClamp(middle, Math.pow(ratio, exponent)) || middle;
+      }
+      document.querySelectorAll(tag).forEach(heading => {
+        setFontSize(heading, style?.size || scaledSize);
+        if (!style) return;
+        if (Number(style.weight) >= 100 && Number(style.weight) <= 900) heading.style.fontWeight = String(style.weight);
+        if (Number(style.lineHeight) > 0 && Number(style.lineHeight) <= 5) heading.style.lineHeight = String(style.lineHeight);
+        if (typeof style.letterSpacing === "string" && CSS.supports("letter-spacing", style.letterSpacing)) heading.style.letterSpacing = style.letterSpacing;
+      });
+    });
+    if (typography.body) {
+      setFontSize(document.body, typography.body.size || fluidClamp(base, 1) || base);
+      if (Number(typography.body.lineHeight) > 0 && Number(typography.body.lineHeight) <= 5) document.body.style.lineHeight = String(typography.body.lineHeight);
+      if (typeof typography.body.letterSpacing === "string" && CSS.supports("letter-spacing", typography.body.letterSpacing)) document.body.style.letterSpacing = typography.body.letterSpacing;
+    }
+    if (typography.buttons) document.querySelectorAll("button, .site-button-primary, .site-button-secondary").forEach(button => {
+      setFontSize(button, typography.buttons.size);
+      if (Number(typography.buttons.weight) >= 100 && Number(typography.buttons.weight) <= 900) button.style.fontWeight = String(typography.buttons.weight);
+      if (typeof typography.buttons.letterSpacing === "string" && CSS.supports("letter-spacing", typography.buttons.letterSpacing)) button.style.letterSpacing = typography.buttons.letterSpacing;
+    });
+  }
+
+  const landing = settings.landing;
+  if (landing) {
+    const hero = document.querySelector(".home-hero");
+    if (hero) {
+      const eyebrow = hero.querySelector(".slide-eyebrow");
+      const heading = hero.querySelector(".slide-title");
+      const description = hero.querySelector(".slide-sub");
+      const cta = hero.querySelector(".slide-actions .slide-btn");
+      if (eyebrow && landing.hero?.eyebrow !== undefined) eyebrow.textContent = landing.hero.eyebrow;
+      if (heading && landing.hero?.heading !== undefined) heading.textContent = landing.hero.heading;
+      if (description && landing.hero?.description !== undefined) description.textContent = landing.hero.description;
+      if (cta) {
+        if (landing.hero?.ctaText !== undefined) cta.textContent = landing.hero.ctaText;
+        if (landing.hero?.ctaUrl !== undefined) cta.href = safeAppearanceUrl(landing.hero.ctaUrl) || "#";
+      }
+    }
+    const about = document.querySelector("#about");
+    if (about && landing.about) {
+      const heading = about.querySelector("h2");
+      const copy = about.querySelector(".why-copy > p:not(.site-eyebrow)");
+      const cta = about.querySelector(".why-copy a");
+      if (heading && landing.about.heading !== undefined) heading.textContent = landing.about.heading;
+      if (copy && landing.about.description !== undefined) copy.textContent = landing.about.description;
+      if (cta && landing.about.ctaText !== undefined) cta.textContent = landing.about.ctaText;
+      if (cta && landing.about.ctaUrl !== undefined) cta.href = safeAppearanceUrl(landing.about.ctaUrl) || "#";
+    }
+    const sections = {
+      products: document.querySelector("#products"),
+      trust: document.querySelector(".trust-row"),
+      categories: document.querySelector(".category-grid")?.closest("section"),
+      services: document.querySelector(".home-services"),
+      about: document.querySelector("#about")
+    };
+    Object.entries(landing.sections || {}).forEach(([key, visible]) => {
+      if (sections[key]) sections[key].hidden = visible === false;
+    });
+    if (Array.isArray(landing.sectionOrder)) {
+      const main = document.querySelector("main");
+      let anchor = main?.querySelector(".home-hero")?.nextElementSibling || main?.firstElementChild;
+      landing.sectionOrder.forEach(key => {
+        const section = sections[key];
+        if (!main || !section || !section.isConnected) return;
+        if (section !== anchor) main.insertBefore(section, anchor);
+        anchor = section.nextElementSibling;
+      });
+    }
+  }
+
+  const header = settings.header;
+  if (header) {
+    const topBar = document.querySelector(".top-info-bar");
+    const phone = topBar?.querySelector('a[href^="tel:"]');
+    const whatsapp = topBar?.querySelector('a[href^="https://wa.me"]');
+    const offer = topBar?.querySelector(".top-offer");
+    const shop = topBar?.querySelector(".top-shop-link");
+    if (phone) {
+      phone.hidden = header.topBar?.showPhone === false;
+      if (header.topBar?.phone) {
+        phone.href = "tel:" + header.topBar.phone;
+        const icon = phone.querySelector("i");
+        phone.replaceChildren(...(icon ? [icon] : []), document.createTextNode(" " + header.topBar.phone));
+      }
+    }
+    if (whatsapp) {
+      whatsapp.hidden = header.topBar?.showWhatsApp === false;
+      if (header.topBar?.whatsapp) whatsapp.href = "https://wa.me/" + header.topBar.whatsapp.replace(/[^0-9]/g, "");
+    }
+    if (offer) {
+      offer.hidden = header.topBar?.showOffer === false;
+      if (header.topBar?.offerText) offer.textContent = header.topBar.offerText;
+    }
+    if (shop) {
+      shop.hidden = header.topBar?.showShopNow === false;
+      if (header.topBar?.shopNowText) shop.textContent = header.topBar.shopNowText;
+      if (header.topBar?.shopNowUrl) shop.href = safeAppearanceUrl(header.topBar.shopNowUrl) || "#";
+    }
+    const logo = document.querySelector(".navbar-brand img");
+    if (logo && header.navbar?.logoUrl) {
+      const url = safeAppearanceUrl(header.navbar.logoUrl);
+      if (url) logo.src = url;
+      logo.alt = header.navbar.logoAlt || "ALFA SYSTEMS";
+    }
+    const search = document.querySelector(".navbar .search");
+    if (search && header.navbar?.searchPlaceholder) search.placeholder = header.navbar.searchPlaceholder;
+    const links = { home: "alfa.html", products: "products.html", services: "services.html", orders: "orders.html", account: "account.html", cart: "cart.html" };
+    Object.entries(links).forEach(([key, href]) => {
+      const link = document.querySelector(".nav-icons a[href='" + href + "']");
+      if (link && header.navbar?.navIcons && Object.prototype.hasOwnProperty.call(header.navbar.navIcons, key)) {
+        link.hidden = header.navbar.navIcons[key] === false;
+      }
+    });
+    const announcement = header.announcement;
+    let bar = document.getElementById("alfaAnnouncementBar");
+    if (announcement?.enabled && Array.isArray(announcement.messages) && announcement.messages.length) {
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "alfaAnnouncementBar";
+        bar.className = "alfa-announcement-bar";
+        const top = document.querySelector(".top-info-bar");
+        if (top?.parentElement) top.parentElement.insertBefore(bar, top.nextSibling);
+        else document.querySelector(".navbar")?.before(bar);
+      }
+      const message = announcement.messages.find(item => item && typeof item.text === "string" && item.text.trim());
+      bar.replaceChildren();
+      if (message) {
+        const link = document.createElement("a");
+        link.textContent = message.text;
+        const url = safeAppearanceUrl(message.url || "");
+        if (url) link.href = url;
+        else link.setAttribute("aria-disabled", "true");
+        bar.appendChild(link);
+        setAppearanceColor(bar, "backgroundColor", announcement.backgroundColor);
+        setAppearanceColor(bar, "color", announcement.textColor);
+        bar.hidden = false;
+      } else bar.hidden = true;
+    } else if (bar) bar.hidden = true;
+  }
+
+  if (Array.isArray(settings.carousel?.slides)) {
+    const inner = document.querySelector(".alfa-carousel .carousel-inner");
+    const indicators = document.querySelector(".alfa-carousel .carousel-indicators");
+    if (inner && indicators) {
+      const slides = settings.carousel.slides.filter(slide => slide && slide.is_active !== false);
+      inner.replaceChildren();
+      indicators.replaceChildren();
+      slides.forEach((slide, index) => {
+        const indicator = document.createElement("li");
+        indicator.dataset.slideTo = String(index);
+        indicator.setAttribute("aria-label", "Slide " + (index + 1));
+        if (index === 0) indicator.classList.add("active");
+        indicators.appendChild(indicator);
+        const item = document.createElement("article");
+        item.className = "carousel-item" + (index === 0 ? " active" : "");
+        item.setAttribute("aria-label", (index + 1) + " of " + slides.length);
+        const panel = document.createElement("div");
+        panel.className = "alfa-slide";
+        if (CSS.supports("color", slide.bg_gradient_1 || "")) panel.style.setProperty("--bg1", slide.bg_gradient_1);
+        if (CSS.supports("color", slide.bg_gradient_2 || "")) panel.style.setProperty("--bg2", slide.bg_gradient_2);
+        const copy = document.createElement("div");
+        copy.className = "slide-copy";
+        const eyebrow = document.createElement("p");
+        eyebrow.className = "slide-eyebrow";
+        eyebrow.textContent = slide.eyebrow || "";
+        const title = document.createElement("h2");
+        title.className = "slide-title";
+        title.textContent = slide.title || "";
+        const subtitle = document.createElement("p");
+        subtitle.className = "slide-sub";
+        subtitle.textContent = slide.subtitle || "";
+        const actions = document.createElement("div");
+        actions.className = "slide-actions";
+        [[slide.cta_primary_text, slide.cta_primary_url, "slide-btn"], [slide.cta_secondary_text, slide.cta_secondary_url, "slide-btn slide-btn-ghost glass"]].forEach(([text, value, className]) => {
+          const href = safeAppearanceUrl(value || "");
+          if (!text || !href) return;
+          const link = document.createElement("a");
+          link.className = className;
+          link.href = href;
+          link.textContent = text;
+          actions.appendChild(link);
+        });
+        copy.append(eyebrow, title, subtitle);
+        if (actions.childElementCount) copy.appendChild(actions);
+        const media = document.createElement("div");
+        media.className = "slide-media";
+        const lens = document.createElement("div");
+        lens.className = "lens";
+        const imageUrl = safeAppearanceUrl(slide.image_url || "");
+        if (imageUrl) {
+          const image = document.createElement("img");
+          image.className = "slide-img";
+          image.src = imageUrl;
+          image.alt = slide.image_alt || slide.title || "Carousel image";
+          image.loading = "lazy";
+          lens.appendChild(image);
+        }
+        media.appendChild(lens);
+        if (slide.bubble_text) {
+          const bubble = document.createElement("span");
+          bubble.className = "slide-bubble";
+          bubble.textContent = slide.bubble_text;
+          media.appendChild(bubble);
+        }
+        if (slide.callout_1 || slide.callout_2) {
+          const callouts = document.createElement("div");
+          callouts.className = "slide-callouts";
+          [slide.callout_1, slide.callout_2].filter(Boolean).forEach(text => {
+            const callout = document.createElement("span");
+            callout.textContent = text;
+            callouts.appendChild(callout);
+          });
+          media.appendChild(callouts);
+        }
+        panel.append(copy, media);
+        item.appendChild(panel);
+        inner.appendChild(item);
+      });
+      setupCarouselSwipe();
+    }
+  }
+
+  const landingHero = settings.landing?.hero;
+  if (landingHero) {
+    const hero = document.querySelector(".home-hero");
+    const eyebrow = hero?.querySelector(".slide-eyebrow");
+    const heading = hero?.querySelector(".slide-title");
+    const description = hero?.querySelector(".slide-sub");
+    const cta = hero?.querySelector(".slide-actions .slide-btn");
+    if (eyebrow && landingHero.eyebrow !== undefined) eyebrow.textContent = landingHero.eyebrow;
+    if (heading && landingHero.heading !== undefined) heading.textContent = landingHero.heading;
+    if (description && landingHero.description !== undefined) description.textContent = landingHero.description;
+    if (cta) {
+      if (landingHero.ctaText !== undefined) cta.textContent = landingHero.ctaText;
+      if (landingHero.ctaUrl !== undefined) cta.href = safeAppearanceUrl(landingHero.ctaUrl) || "#";
+    }
+  }
+
+  if (settings.productDisplay) {
+    const grid = document.getElementById("productGrid");
+    const count = Number(settings.productDisplay.productCount);
+    storefrontAppearance.productDisplay = settings.productDisplay;
+    if (grid && Number.isInteger(count) && count >= 0 && grid.dataset.featuredLimit !== String(count)) {
+      grid.dataset.featuredLimit = String(count);
+      grid.replaceChildren();
+      renderProductGrid();
+    }
+    applyAppearanceCardSettings();
+  }
+
+  const footer = settings.footer;
+  if (footer) {
+    const element = document.querySelector(".site-footer");
+    if (element) {
+      element.hidden = footer.enabled === false;
+      setAppearanceColor(element, "backgroundColor", footer.styles?.backgroundColor);
+      setAppearanceColor(element, "color", footer.styles?.textColor);
+      setAppearanceColor(element, "borderColor", footer.styles?.borderColor);
+      element.style.setProperty("--footer-link-hover", CSS.supports("color", footer.styles?.linkHoverColor || "") ? footer.styles.linkHoverColor : "inherit");
+      element.querySelectorAll("a").forEach(link => setAppearanceColor(link, "color", footer.styles?.linkColor));
+      const tagline = element.querySelector(".footer-brand p");
+      const copyright = element.querySelector(".footer-bottom span:first-child");
+      const disclaimer = element.querySelector(".footer-bottom span:last-child");
+      if (tagline && footer.brand?.tagline !== undefined) tagline.textContent = footer.brand.tagline;
+      if (copyright && footer.copyright !== undefined) copyright.textContent = footer.copyright;
+      if (disclaimer && footer.disclaimer !== undefined) disclaimer.textContent = footer.disclaimer;
+      const logo = element.querySelector(".footer-brand img");
+      if (logo && footer.brand?.logoUrl) {
+        const url = safeAppearanceUrl(footer.brand.logoUrl);
+        if (url) logo.src = url;
+        logo.alt = footer.brand.logoAlt || "ALFA SYSTEMS";
+      }
+      if (Array.isArray(footer.columns)) {
+        const grid = element.querySelector(".footer-grid");
+        const brandColumn = grid?.querySelector(".footer-brand");
+        if (grid && brandColumn) {
+          grid.querySelectorAll(".footer-col").forEach(column => column.remove());
+          footer.columns.forEach(column => {
+            const block = document.createElement("div");
+            block.className = "footer-col";
+            const heading = document.createElement("h2");
+            heading.textContent = column.title || "";
+            block.appendChild(heading);
+            (Array.isArray(column.links) ? column.links : []).forEach(item => {
+              const url = safeAppearanceUrl(item.url);
+              if (!url || !item.text) return;
+              const link = document.createElement("a");
+              link.href = url;
+              link.textContent = item.text;
+              block.appendChild(link);
+            });
+            grid.appendChild(block);
+          });
+        }
+      }
+      if (footer.contact) {
+        const contact = element.querySelectorAll(".footer-col")[1];
+        if (contact) {
+          contact.querySelectorAll("[data-appearance-contact]").forEach(node => node.remove());
+          [
+            ["Phone: " + (footer.contact.phone || ""), footer.contact.phone ? "tel:" + footer.contact.phone : ""],
+            [footer.contact.email || "", footer.contact.email ? "mailto:" + footer.contact.email : ""],
+            [footer.contact.address || "", ""]
+          ].forEach(([text, href]) => {
+            if (!text.trim()) return;
+            const node = href ? document.createElement("a") : document.createElement("address");
+            node.dataset.appearanceContact = "true";
+            if (href) node.href = href;
+            node.textContent = text;
+            contact.appendChild(node);
+          });
+        }
+      }
+      if (Array.isArray(footer.socialLinks)) {
+        let socials = element.querySelector(".footer-social-links");
+        if (!socials) {
+          socials = document.createElement("div");
+          socials.className = "footer-social-links";
+          element.querySelector(".footer-brand")?.appendChild(socials);
+        }
+        socials.replaceChildren();
+        footer.socialLinks.forEach(item => {
+          const url = safeAppearanceUrl(item.url);
+          if (!url) return;
+          const link = document.createElement("a");
+          link.href = url;
+          link.textContent = item.platform || "Social";
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          socials.appendChild(link);
+        });
+      }
+      element.querySelectorAll("a").forEach(link => setAppearanceColor(link, "color", footer.styles?.linkColor));
+    }
+  }
+}
+
+async function loadPublishedAppearance() {
+  if (window.parent !== window) return;
+  const sections = ["landing", "carousel", "header", "theme", "typography", "product-display", "footer"];
+  const settings = {};
+  await Promise.all(sections.map(async section => {
+    try {
+      const response = await fetch(API_URL + "/api/appearance/" + section);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const key = section === "product-display" ? "productDisplay" : section;
+      settings[key] = await response.json();
+    } catch (error) {
+      console.warn("Could not load published appearance section:", section, error);
+    }
+  }));
+  applyAppearanceSettings(settings);
+}
+
+window.addEventListener("message", event => {
+  if (window.location.origin === "null" || event.origin !== window.location.origin) return;
+  if (event.source !== window.parent || !event.data || event.data.type !== "ALFA_APPEARANCE_PREVIEW") return;
+  if (event.data.mode !== "draft" && event.data.mode !== "published") return;
+  if (!event.data.settings || typeof event.data.settings !== "object") return;
+  applyAppearanceSettings(event.data.settings);
+});
+
 setupSearchDropdown();
 const storefrontProductsReady = typeof loadProducts === "function"
   ? loadProducts()
@@ -1032,3 +1511,4 @@ setupCarouselSwipe();
 setupCartControls();
 updateBadge();
 renderCart();
+loadPublishedAppearance().catch(error => console.warn("Could not load published appearance settings.", error));
