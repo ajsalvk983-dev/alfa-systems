@@ -3108,6 +3108,9 @@ function collectFooterEditor() {
 }
 
 // Live preview rendering
+// exact origin for the public preview page — must match the deployed preview host
+const PUBLIC_PREVIEW_ORIGIN = "https://alfasystemstcr.com";
+
 function renderLivePreview() {
   const previewFrame = $("previewFrame");
   const statusEl = $("previewStatus");
@@ -3138,7 +3141,7 @@ function renderLivePreview() {
     type: "ALFA_APPEARANCE_PREVIEW",
     mode,
     settings
-  }, window.location.origin);
+  }, PUBLIC_PREVIEW_ORIGIN);
 }
 
 async function loadPublishedAppearancePreview() {

@@ -1479,8 +1479,11 @@ async function loadPublishedAppearance() {
   applyAppearanceSettings(settings);
 }
 
+// exact origin trusted for admin messages
+const TRUSTED_ADMIN_ORIGIN = "https://admin.alfasystemstcr.com";
+
 window.addEventListener("message", event => {
-  if (window.location.origin === "null" || event.origin !== window.location.origin) return;
+  if (window.location.origin === "null" || event.origin !== TRUSTED_ADMIN_ORIGIN) return;
   if (event.source !== window.parent || !event.data || event.data.type !== "ALFA_APPEARANCE_PREVIEW") return;
   if (event.data.mode !== "draft" && event.data.mode !== "published") return;
   if (!event.data.settings || typeof event.data.settings !== "object") return;
